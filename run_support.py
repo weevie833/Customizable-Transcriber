@@ -172,6 +172,11 @@ def selected_zoom_pages(form: FormData) -> bool:
     return (form.getfirst("zoom_pages", "") or "") == "on"
 
 
+def selected_recheck_flagged(form: FormData) -> bool:
+    """The Transcribe page's "Re-read flagged pages" checkbox (see recheck.py)."""
+    return (form.getfirst("recheck_flagged", "") or "") == "on"
+
+
 # Preflight advice for the Page zoom checkbox. Fixed sentences (not assembled
 # from parts) so static/i18n.js can translate each one as a DICTIONARY key.
 PAGE_ZOOM_SUGGEST = (
@@ -793,6 +798,7 @@ def run_job(form: FormData, output_file: Path, profile: dict | None = None) -> N
             api_key_override=pasted_value(form, "gemini_api_key") or None,
             source_extensions=extensions_for_file_type(file_type),
             zoom_pages=selected_zoom_pages(form),
+            recheck_flagged=selected_recheck_flagged(form),
             profile_id=str(profile.get("id", "")),
             profile_label=str(profile.get("label", "")),
         )

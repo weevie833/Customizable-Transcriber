@@ -208,6 +208,12 @@
       "Zoom sulle pagine:",
     "Zoom into each page (Gemini, photos of two facing pages)":
       "Ingrandisci ogni pagina (Gemini, foto di due pagine affiancate)",
+    "Re-read flagged pages":
+      "Rileggi le pagine segnalate",
+    "Re-read pages whose year or page number doesn't fit the pages around them":
+      "Rileggi le pagine il cui anno o numero di pagina non corrisponde alle pagine vicine",
+    "After a run, the app compares each page's years and page numbers with the pages around it and flags any that don't fit. With this on, each flagged page is sent to the model once more, told what didn't fit, so it can read the page again. The second reading is kept only if it fits, keeps the same number of entries and doesn't make another page stop fitting; each entry on it then gets a RE-READ note. Otherwise the first reading stays, flagged as before. Each re-read is one more paid request, at most 10 per run. Real-time runs only, not Off-Peak.":
+      "Dopo un'elaborazione, l'app confronta gli anni e i numeri di pagina di ogni pagina con quelli delle pagine vicine e segnala quelli che non corrispondono. Con questa opzione attiva, ogni pagina segnalata viene inviata di nuovo al modello una volta, indicando cosa non corrispondeva, così che possa rileggerla. La seconda lettura viene tenuta solo se corrisponde, ha lo stesso numero di voci e non fa smettere di corrispondere un'altra pagina; ogni voce riceve allora una nota RE-READ. Altrimenti resta la prima lettura, segnalata come prima. Ogni rilettura è una richiesta a pagamento in più, al massimo 10 per elaborazione. Solo per le elaborazioni in tempo reale, non Off-Peak.",
     "On":
       "Attivo",
     "Off":

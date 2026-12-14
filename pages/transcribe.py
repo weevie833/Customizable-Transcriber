@@ -40,6 +40,16 @@ PAGE_ZOOM_INFO_TEXT = (
     "with and without it."
 )
 
+RECHECK_INFO_TEXT = (
+    "After a run, the app compares each page's years and page numbers with the pages around it "
+    "and flags any that don't fit. With this on, each flagged page is sent to the model once "
+    "more, told what didn't fit, so it can read the page again. The second reading is kept only "
+    "if it fits, keeps the same number of entries and doesn't make another page stop fitting; "
+    "each entry on it then gets a RE-READ note. Otherwise the first reading stays, flagged as "
+    "before. Each re-read is one more paid request, at most 10 per run. Real-time runs only, not "
+    "Off-Peak."
+)
+
 # Only used on this page -- moved here rather than left as an app.py
 # constant, since importing it from app.py would be circular (app.py
 # imports this module's page() function).
@@ -71,6 +81,7 @@ def page() -> str:
         output_format = str(state["output_format"])
         off_peak = bool(state["off_peak"])
         zoom_pages = bool(state["zoom_pages"])
+        recheck_flagged = bool(state["recheck_flagged"])
         report_download = bool(state["report_download"])
 
     if profile_id:
@@ -117,6 +128,8 @@ def page() -> str:
     translate_off_peak_info_html = info_button_html("translate-offpeak-info-panel", TRANSLATE_OFF_PEAK_INFO_TEXT)
     page_zoom_info_html = info_button_html("page-zoom-info-panel", PAGE_ZOOM_INFO_TEXT)
     zoom_checked = "checked" if zoom_pages else ""
+    recheck_info_html = info_button_html("recheck-info-panel", RECHECK_INFO_TEXT)
+    recheck_checked = "checked" if recheck_flagged else ""
     download_disabled_class = "" if download else " disabled-link"
     report_hidden = "" if report_download else "hidden"
     translate_profile_options = profile_options_html("").replace(
@@ -221,6 +234,13 @@ def page() -> str:
       <span class="page-zoom-row">
         <label class="check"><input type="checkbox" name="zoom_pages" value="on" {zoom_checked}>Zoom into each page (Gemini, photos of two facing pages)</label>
         {page_zoom_info_html}
+      </span>
+    </fieldset>
+    <fieldset class="page-zoom-option">
+      <legend>Re-read flagged pages</legend>
+      <span class="page-zoom-row">
+        <label class="check"><input type="checkbox" name="recheck_flagged" value="on" {recheck_checked}>Re-read pages whose year or page number doesn't fit the pages around them</label>
+        {recheck_info_html}
       </span>
     </fieldset>
     <label>Prompt profile

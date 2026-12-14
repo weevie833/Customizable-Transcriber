@@ -18,6 +18,7 @@ from google.genai import types
 
 from customizable_transcriber import page_zoom, stop_reasons, usage_ledger
 from customizable_transcriber.page_check import apply_page_check
+from customizable_transcriber.recheck import reread_flagged_images
 from customizable_transcriber.year_check import apply_year_check
 
 FILE_TYPE_EXTENSIONS = {
@@ -141,6 +142,9 @@ class TranscriptionConfig:
     source_extensions: frozenset[str] = field(default_factory=lambda: SUPPORTED_SOURCE_EXTENSIONS)
     # Page zoom (page_zoom.py): Gemini only; ignored for Claude.
     zoom_pages: bool = False
+    # Re-read each image the year/page checks flag, once (recheck.py).
+    # Transcribe page option; Test Mode leaves it off so runs compare fairly.
+    recheck_flagged: bool = False
     # Labels for the usage ledger only; nothing else reads them.
     profile_id: str = ""
     profile_label: str = ""
@@ -810,6 +814,7 @@ def _transcribe_image_gemini(
     max_thinking_level: str | None = None,
     cached_content: str | None = None,
     page_images: tuple[bytes, bytes] | None = None,
+    extra_instruction: str = "",
 ) -> str:
     # cached_content is an explicit Gemini context cache's resource name (see
     # create_gemini_prompt_cache()) holding this exact system_prompt --
@@ -853,9 +858,9 @@ def _transcribe_image_gemini(
     if page_images:
         # Page zoom: full photo first, then each page's crop -- see page_zoom.py.
         contents += [types.Part.from_bytes(data=crop, mime_type="image/jpeg") for crop in page_images]
-        contents.append(USER_INSTRUCTION + page_zoom.PAGE_ZOOM_INSTRUCTION)
+        contents.append(USER_INSTRUCTION + page_zoom.PAGE_ZOOM_INSTRUCTION + extra_instruction)
     else:
-        contents.append(USER_INSTRUCTION)
+        contents.append(USER_INSTRUCTION + extra_instruction)
     started = time.monotonic()
     if cached_content:
         response = _generate_content_with_cache_fallback(
@@ -912,6 +917,7 @@ def _transcribe_image_claude(
     system_prompt: str,
     model: str,
     use_prompt_cache: bool = False,
+    extra_instruction: str = "",
 ) -> str:
     encoded = base64.standard_b64encode(data).decode("utf-8")
     source_block = {
@@ -942,7 +948,7 @@ def _transcribe_image_claude(
         messages=[
             {
                 "role": "user",
-                "content": [source_block, {"type": "text", "text": USER_INSTRUCTION}],
+                "content": [source_block, {"type": "text", "text": USER_INSTRUCTION + extra_instruction}],
             }
         ],
     ) as stream:
@@ -973,7 +979,10 @@ def transcribe_image(
     use_prompt_cache: bool = False,
     zoom_pages: bool = False,
     progress: Callable[[str], None] | None = None,
+    extra_instruction: str = "",
 ) -> str:
+    """extra_instruction is appended to the user message: a re-read request
+    from recheck.py, otherwise empty."""
     data = image_path.read_bytes()
     # Detected from the file's own leading bytes, not its extension -- same
     # sniff_file_type() the single-upload paths (Prompt Builder's Preflight
@@ -995,7 +1004,7 @@ def transcribe_image(
     mime_type = FILE_TYPE_MIME[detected_type]
     if client.provider == "claude":
         return _transcribe_image_claude(
-            client.claude, data, mime_type, system_prompt, model, use_prompt_cache
+            client.claude, data, mime_type, system_prompt, model, use_prompt_cache, extra_instruction
         )
     page_images = None
     if zoom_pages and detected_type in ("jpeg", "png"):
@@ -1012,6 +1021,7 @@ def transcribe_image(
         max_thinking_level,
         cached_content,
         page_images,
+        extra_instruction,
     )
 
 
@@ -1026,6 +1036,7 @@ def transcribe_image_with_retry(
     cached_content: str | None = None,
     use_prompt_cache: bool = False,
     zoom_pages: bool = False,
+    extra_instruction: str = "",
 ) -> str:
     text = _with_transient_retry(
         lambda: transcribe_image(
@@ -1039,6 +1050,7 @@ def transcribe_image_with_retry(
             use_prompt_cache,
             zoom_pages=zoom_pages,
             progress=progress,
+            extra_instruction=extra_instruction,
         ),
         progress=progress,
     )
@@ -1087,6 +1099,7 @@ def transcribe_image_with_retry(
                 cached_content,
                 use_prompt_cache,
                 zoom_pages=zoom_pages,
+                extra_instruction=extra_instruction,
             ),
             progress=progress,
         )
@@ -1448,6 +1461,33 @@ def run_batch(
                         remaining_delay -= sleep_time
                     if cancel_requested and cancel_requested():
                         break
+
+        if config.recheck_flagged and not (cancel_requested and cancel_requested()):
+            def reread(name: str, image_path: Path, instruction: str) -> str:
+                with usage_ledger.image_context(name), usage_ledger.attempt_context("recheck"):
+                    text = transcribe_image_with_retry(
+                        client=client,
+                        image_path=image_path,
+                        system_prompt=prompt,
+                        model=config.model,
+                        include_thoughts=config.include_thoughts,
+                        progress=log,
+                        cached_content=gemini_cache_name,
+                        use_prompt_cache=use_prompt_cache,
+                        zoom_pages=zoom_pages,
+                        extra_instruction=instruction,
+                    )
+                if TRUNCATION_MARKER in text or stop_reasons.INCOMPLETE_MARKER in text:
+                    raise SafeMessageError("the model stopped before finishing")
+                return text
+
+            def render(position: int, text: str) -> str:
+                next_name, previous_name = physical_neighbors(names, position, config.reverse_order)
+                return render_entry(names[position], text, next_name, previous_name, keep_lines)
+
+            reread_flagged_images(
+                config.output_file, names, files, config.reverse_order, reread, render, log, cancel_requested
+            )
     finally:
         if gemini_cache_name:
             delete_gemini_prompt_cache(client.gemini, gemini_cache_name)

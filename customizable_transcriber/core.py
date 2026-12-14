@@ -940,9 +940,8 @@ def _transcribe_image_claude(
     with client.messages.stream(
         model=model,
         max_tokens=64000,
-        # This SDK's Messages API has no temperature knob (Gemini's temperature=0
-        # equivalent doesn't exist here) -- "high" effort is the closest available
-        # lever for careful, consistent transcription output.
+        # Effort sets how much the model reasons (and so its cost), not how
+        # repeatable its output is; there is no temperature-0 equivalent here.
         output_config={"effort": "high"},
         system=claude_system_param(system_prompt, use_prompt_cache),
         messages=[

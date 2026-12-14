@@ -21,3 +21,6 @@ HANDOFF.md
 
 # Prompt Builder worksheet build tooling
 profiles/worksheets/node_modules/
+
+# Open Code Review pre-release results (scripts/ocr-prerelease.sh)
+reviews/ocr/

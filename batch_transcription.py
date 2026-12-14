@@ -84,6 +84,8 @@ from customizable_transcriber.core import (
     ensure_key_matches_model,
     gemini_sampling_kwargs,
     humanize_provider_error,
+    image_problem,
+    image_problem_log_line,
     incomplete_summary_suffix,
     keeps_line_structure,
     physical_neighbors,
@@ -1219,6 +1221,9 @@ def run_off_peak_job(
                 else:
                     entry_text = text
                     image_results.append(ImageResult(name, True, text))
+                    problem = image_problem(text)
+                    if problem:
+                        sink.log(f"[{_log_timestamp()}] {image_problem_log_line(name, problem)}")
                 next_name, previous_name = physical_neighbors(names, index, reverse_order)
                 output.write(
                     render_entry(name, entry_text, next_name, previous_name, keeps_line_structure(system_prompt))

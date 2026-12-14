@@ -47,6 +47,7 @@ from customizable_transcriber.core import (
     delete_gemini_prompt_cache,
     ensure_key_matches_model,
     humanize_provider_error,
+    image_problem,
     provider_for_model,
     validate_api_key_with_retry,
 )
@@ -216,6 +217,8 @@ class Record:
     entries: list[Entry] = field(default_factory=list)
     trailing_blocks: list[Block] = field(default_factory=list)
     has_error: bool = False
+    # The reason on an "IMAGE PROBLEM:" line (core.image_problem()), if any.
+    image_problem: str = ""
 
 
 @dataclass
@@ -318,6 +321,8 @@ def parse_transcript(text: str) -> ParsedTranscript:
             if current is None:
                 if line.strip().startswith("ERROR:"):
                     record.has_error = True
+                elif not record.image_problem:
+                    record.image_problem = image_problem(line) or ""
                 continue
             current.end = index + 1
             current.text = f"{current.text} {line.strip()}".strip()
@@ -499,6 +504,11 @@ def build_plan(text: str, profile_id: str, languages: list[str], options: Transl
     for record in parsed.records:
         if record.has_error and not record.entries:
             warnings.append(f"{record.name}: the transcription failed for this image, so it has nothing to translate.")
+        elif record.image_problem and not record.entries:
+            warnings.append(
+                f"{record.name}: the transcription says this image has nothing to transcribe "
+                f"({record.image_problem}), so it has nothing to translate."
+            )
         for entry in record.entries:
             transcription = entry.transcription
             if transcription is None:

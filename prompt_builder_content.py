@@ -51,6 +51,11 @@ PROMPT_BUILDER_CORE_RULES = [
     "Do not summarize, modernize, normalize, or invent missing words.",
     "Use brackets for uncertain readings, for example [Rovella?] or [illegible].",
     "If part of the page is unreadable, mark only that portion as [illegible].",
+    # Last on purpose: the constants below index into this list.
+    "If the image has nothing to transcribe -- a blank page, a cover or binding, a colour card or ruler on its own, "
+    "or a page too dark, blurred or cut off to read at all -- write the single line `IMAGE PROBLEM: <what is wrong, "
+    "in a few words>` and nothing else. The app looks for that line and lists the image for the user to check. A "
+    "page that is only partly legible is still transcribed, with [illegible] where needed.",
 ]
 
 # Prompt Builder's "Write abbreviations out in full in the transcription"

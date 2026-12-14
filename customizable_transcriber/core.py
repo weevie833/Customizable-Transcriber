@@ -1429,6 +1429,9 @@ def run_batch(
                     output.write(render_entry(name, text, next_name, previous_name, keep_lines))
                     output.flush()
                     results.append(ImageResult(name, True, text))
+                    problem = image_problem(text)
+                    if problem:
+                        log(image_problem_log_line(name, problem))
                     usage_ledger.event(
                         "image_done", image=name, ok=True, seconds=round(time.monotonic() - image_started, 2)
                     )
@@ -1526,9 +1529,44 @@ def count_incomplete(results: Iterable[ImageResult]) -> int:
     )
 
 
+# The line the core rules (prompt_builder_content.PROMPT_BUILDER_CORE_RULES)
+# ask for when an image has nothing to transcribe, so an unattended run can
+# report a blank page or a cover instead of an empty or invented record
+# (reviews/HARNESS_REVIEW_UNHOBBLING.md finding 7).
+IMAGE_PROBLEM_PREFIX = "IMAGE PROBLEM:"
+_IMAGE_PROBLEM_RE = re.compile(
+    r"^[\s*_#>-]*IMAGE PROBLEM[\s*_]*:[\s*_]*(?P<reason>.*?)[\s.*_]*$", re.IGNORECASE | re.MULTILINE
+)
+
+
+def image_problem(text: str) -> str | None:
+    """The reason on an `IMAGE PROBLEM:` line in the model's text, else None.
+    Tolerates markdown around the label (**IMAGE PROBLEM:**)."""
+    match = _IMAGE_PROBLEM_RE.search(text or "")
+    if not match:
+        return None
+    return match.group("reason").strip() or "no reason given"
+
+
+def image_problem_log_line(name: str, reason: str) -> str:
+    return f"{name}: the model reported nothing to transcribe ({reason}). Check this image."
+
+
+def count_image_problems(results: Iterable[ImageResult]) -> int:
+    return sum(1 for result in results if result.ok and image_problem(result.text))
+
+
 def incomplete_summary_suffix(results: Iterable[ImageResult]) -> str:
     """", N incomplete ..." for a run summary, or "" when every saved page is
     complete -- so a truncated page is visible in the summary, not only
-    inside the document (reviews/CODEX_REVIEW_8.md H-5)."""
+    inside the document (reviews/CODEX_REVIEW_8.md H-5). Also counts images
+    the model reported as having nothing to transcribe."""
+    results = list(results)
+    parts = []
     count = count_incomplete(results)
-    return f", {count} incomplete (the model stopped before finishing)" if count else ""
+    if count:
+        parts.append(f", {count} incomplete (the model stopped before finishing)")
+    problems = count_image_problems(results)
+    if problems:
+        parts.append(f", {problems} with nothing to transcribe (see the Progress Console)")
+    return "".join(parts)

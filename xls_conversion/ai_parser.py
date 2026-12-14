@@ -27,6 +27,7 @@ from customizable_transcriber.core import (
     gemini_sampling_kwargs,
     delete_gemini_prompt_cache,
     ensure_key_matches_model,
+    image_problem,
     provider_for_model,
 )
 from xls_conversion.spreadsheet_export import SheetSpec, rows_to_csv, rows_to_xlsx, rows_to_xlsx_multi
@@ -1409,6 +1410,19 @@ def check_record_type_filename_match(record_type: str, filename: str) -> dict[st
 _PREFLIGHT_EVIDENCE_CHARS = 240
 
 
+def image_problem_only(image_text: str) -> str | None:
+    """The reason when an image's transcription is only an `IMAGE PROBLEM:`
+    line (the model found nothing to transcribe, see core.image_problem()),
+    else None. Such an image has no entries to extract or check."""
+    reason = image_problem(image_text)
+    if reason is None:
+        return None
+    # Imported here: transcript_translation imports this module.
+    from transcript_translation import parse_transcript
+
+    return None if parse_transcript(image_text).entries else reason
+
+
 def preflight_entries_from_labels(
     image_text: str, target_language: str, target_role: str
 ) -> list[dict[str, object]] | None:
@@ -1425,6 +1439,9 @@ def preflight_entries_from_labels(
 
     parsed = parse_transcript(image_text)
     if not parsed.entries:
+        reason = image_problem(image_text)
+        if reason:
+            return [{"image_problem": reason}]
         return [] if any(record.has_error for record in parsed.records) else None
 
     target = target_language.strip().casefold()
@@ -1608,6 +1625,19 @@ def preflight_generic(
                 continue
 
             for entry in image_entries:
+                if entry.get("image_problem"):
+                    issues.append(
+                        {
+                            "code": "image_problem",
+                            "severity": "warning",
+                            "image_number": image_number,
+                            "entry_identifier": "",
+                            "message": "The transcription says this image has nothing to transcribe: "
+                            f"{entry['image_problem']}",
+                            "evidence": "",
+                        }
+                    )
+                    continue
                 if entry.get("front_matter") is True:
                     # The register's own front matter: never extracted, so
                     # neither counted nor required to carry the target material.
@@ -2294,6 +2324,15 @@ def parse_generic(
             forward_flagged = False
             block_text = block["text"]
             fragment_handled = False
+
+            problem = image_problem_only(block_text)
+            if problem:
+                # Nothing was transcribed, so there is nothing to send.
+                exceptions.append(
+                    f"Image {image_number or 'unknown'}: the transcription says this image has nothing to "
+                    f"transcribe ({problem}); no rows extracted."
+                )
+                continue
 
             # A block that opens with a flagged continuation fragment is split
             # in two (see split_leading_continuation()): the fragment is merged

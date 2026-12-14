@@ -122,12 +122,12 @@ def critique_prompt_gap(
         excluded_categories = {"relative_date_term", "relationship_term", "role_vocab"}
     else:
         matching = (
-            "IMPORTANT: the source image may contain several entries (a real register page or civil "
+            "The source image may contain several entries (a real register page or civil "
             "act often has more than one record on it), so the AI's actual output may cover multiple "
             "entries while the known-correct example covers only ONE of them. Before comparing, first "
             "identify which single entry in the AI's output corresponds to the example -- match it by "
             "name, date, or other distinctive content. Compare ONLY that one entry against the example. "
-            "Completely ignore every other entry in the output: never flag anything about content that "
+            "Ignore every other entry in the output: don't flag anything about content that "
             "has no counterpart in the example, even if it looks like an error, since you have no "
             "ground truth for those other entries.\n\n"
             "The example may be split into labelled parts -- \"Date:\", \"Main entry:\", and a side block "

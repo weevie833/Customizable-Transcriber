@@ -97,4 +97,4 @@ def test_civil_birth_prompt_requires_the_baptism_note():
     from xls_conversion.ai_parser import CIVIL_BIRTH_SYSTEM_PROMPT
 
     assert "Baptism Record" in CIVIL_BIRTH_SYSTEM_PROMPT
-    assert "ALWAYS include a note giving the date the baptism was administered" in CIVIL_BIRTH_SYSTEM_PROMPT
+    assert "include a note giving the date the baptism was administered" in CIVIL_BIRTH_SYSTEM_PROMPT

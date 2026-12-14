@@ -503,7 +503,7 @@
     // entries never span images.
     parts.push(
       "An entry in this register can continue onto a following page image. If the visible portion of an entry looks incomplete -- cut off mid-sentence, no closing signature or date -- do not treat that as an error and do not invent a plausible ending. Transcribe exactly what is visible and add a note in the Notes block: \"Entry appears to continue on the next image.\" " +
-      "The reverse can also happen: if this image's content appears to pick up mid-record -- no opening date or officiant clause, starting straight into witness names or a closing signature block -- transcribe it under the SAME locator/entry number as the record it continues, not as a new entry, and add a note: \"Entry appears to continue from the previous image.\" Do not attempt to reconstruct the missing opening; transcribe only what is visible. Both notes use this exact wording so the downstream XLS Conversion step can recognize and link the split record automatically -- do not paraphrase them."
+      "The reverse can also happen: if this image's content appears to pick up mid-record -- no opening date or officiant clause, starting straight into witness names or a closing signature block -- transcribe it under the same locator/entry number as the record it continues, not as a new entry, and add a note: \"Entry appears to continue from the previous image.\" Do not attempt to reconstruct the missing opening; transcribe only what is visible. Both notes use this exact wording so the downstream XLS Conversion step can recognize and link the split record automatically -- do not paraphrase them."
     );
 
     if (isCivil) {

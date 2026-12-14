@@ -279,7 +279,7 @@ def preflight_prompt_for(target_language: str, target_role: str) -> str:
     catches missing images/entries rather than "translation not finished
     yet" the way the original English-only version did."""
     if target_role == "transcription":
-        never_translate = "- NEVER translate, paraphrase, complete, normalize, or reformat any source content."
+        never_translate = "- Do not translate, paraphrase, complete, normalize, or reformat any source content."
         task_line = (
             f"Your only task is to identify entry boundaries and report whether each entry already "
             f"contains {target_language} source text (the material to be extracted directly)."
@@ -288,7 +288,7 @@ def preflight_prompt_for(target_language: str, target_role: str) -> str:
             f"- If an entry contains no {target_language} text at all, set target_material_present to false."
         )
     else:
-        never_translate = f"- NEVER create a {target_language} translation from the original-language text."
+        never_translate = f"- Do not create a {target_language} translation from the original-language text."
         task_line = (
             f"Your only task is to identify entry boundaries and report whether each entry already "
             f"contains a {target_language} translation."
@@ -299,7 +299,7 @@ def preflight_prompt_for(target_language: str, target_role: str) -> str:
         )
     return f"""You are reviewing historical genealogical record transcription text before structured extraction.
 
-SOURCE IMMUTABILITY — MANDATORY:
+SOURCE IMMUTABILITY:
 - Treat the supplied source as immutable evidence.
 {never_translate}
 - {task_line}
@@ -332,7 +332,7 @@ LANGUAGE_DETECTION_PROMPT = """You are reviewing historical genealogical record 
 
 Read the actual text below -- do not rely on labels or headings; the source may have none, or may use unfamiliar labels. Identify every distinct language you find, and for each one, decide whether it is the original-language transcription of the source record (a direct rendering of the historical document itself, e.g. Latin or period Italian) or a translation into a modern reading language (e.g. modern English or modern Italian prose meant to translate the original).
 
-DO NOT CONFUSE COMMENTARY WITH TRANSLATION:
+COMMENTARY IS NOT TRANSLATION:
 Many transcriptions include editorial notes written by the transcriber -- confidence ratings, uncertain-reading flags, or reasoning about how a date or name was inferred (for example: "Confidence: High. Year 1775 inferred from adjacent entries in this register section."). This is commentary ABOUT the record, not a translation OF it, even when it is fluent prose in a modern language. Only classify a language as "translation" if it actually narrates what the record itself says -- the people, dates, relationships, and events named in the entry -- well enough that a reader could learn the record's content from it alone, in place of the original. A short editorial remark, a confidence rating, or a bracketed date conversion like "[9 September 1775]" next to a native-language date is not a translation and must not cause you to report that language as present.
 
 Return one valid JSON object and no other text:
@@ -627,7 +627,7 @@ FIELD LANGUAGE:
 
 NOTES:
 - Notes should capture the declarant's identity when not the father, home birth vs. institutional birth, legitimacy questions, late registration, corrections, and any other exceptional circumstances.
-- This template has no baptism columns, so the entry's "Baptism Record" block (the church's return of the baptism, filed beside the birth act) is recorded in notes only. Whenever an entry has that block, ALWAYS include a note giving the date the baptism was administered and the parish, taken from that block (for example "Baptized 19 July 1834, parish de' Vergini"); never leave it out. The child named there is the entry's own child.
+- This template has no baptism columns, so the entry's "Baptism Record" block (the church's return of the baptism, filed beside the birth act) is recorded in notes only. Whenever an entry has that block, include a note giving the date the baptism was administered and the parish, taken from that block (for example "Baptized 19 July 1834, parish de' Vergini"); never leave it out. The child named there is the entry's own child.
 - Do not record the time/hour of the declaration or birth in notes -- it is not useful for indexing purposes; a researcher who needs it can consult the transcript directly.
 - Keep notes concise and separate distinct notes with semicolons.
 """

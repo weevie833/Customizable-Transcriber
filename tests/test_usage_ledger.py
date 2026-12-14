@@ -229,15 +229,30 @@ def test_ledger_failure_never_breaks_a_run(tmp_path, monkeypatch):
 def test_xls_claude_call_is_recorded_under_its_stage(tmp_path, monkeypatch):
     usage_ledger.configure(tmp_path / "usage")
 
+    final = pytypes.SimpleNamespace(
+        content=[pytypes.SimpleNamespace(type="text", text="[]")],
+        usage=pytypes.SimpleNamespace(
+            input_tokens=10, cache_read_input_tokens=0, cache_creation_input_tokens=0, output_tokens=5
+        ),
+        stop_reason="end_turn",
+    )
+
+    class _Stream:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def __iter__(self):
+            return iter(())
+
+        def get_final_message(self):
+            return final
+
     class _Messages:
-        def create(self, **kwargs):
-            return pytypes.SimpleNamespace(
-                content=[pytypes.SimpleNamespace(type="text", text="[]")],
-                usage=pytypes.SimpleNamespace(
-                    input_tokens=10, cache_read_input_tokens=0, cache_creation_input_tokens=0, output_tokens=5
-                ),
-                stop_reason="end_turn",
-            )
+        def stream(self, **kwargs):
+            return _Stream()
 
     monkeypatch.setattr(
         ai_parser.anthropic, "Anthropic", lambda **kw: pytypes.SimpleNamespace(messages=_Messages())

@@ -297,17 +297,31 @@ def test_call_gemini_json_uses_cached_content_when_given(monkeypatch):
     assert config.system_instruction is None
 
 
+class _FakeClaudeJsonStream:
+    """Stands in for anthropic's MessageStream: call_claude_json() streams."""
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def __iter__(self):
+        return iter(())
+
+    def get_final_message(self):
+        return pytypes.SimpleNamespace(content=[pytypes.SimpleNamespace(type="text", text="[]")])
+
+
 def test_call_claude_json_requests_cache_control_when_enabled(monkeypatch):
     captured = {}
 
     class _FakeAnthropicClient:
         class messages:
             @staticmethod
-            def create(**kwargs):
+            def stream(**kwargs):
                 captured.update(kwargs)
-                return pytypes.SimpleNamespace(
-                    content=[pytypes.SimpleNamespace(type="text", text="[]")]
-                )
+                return _FakeClaudeJsonStream()
 
     monkeypatch.setattr(ai_parser.anthropic, "Anthropic", lambda **kwargs: _FakeAnthropicClient())
 
@@ -325,11 +339,9 @@ def test_call_claude_json_omits_cache_control_by_default(monkeypatch):
     class _FakeAnthropicClient:
         class messages:
             @staticmethod
-            def create(**kwargs):
+            def stream(**kwargs):
                 captured.update(kwargs)
-                return pytypes.SimpleNamespace(
-                    content=[pytypes.SimpleNamespace(type="text", text="[]")]
-                )
+                return _FakeClaudeJsonStream()
 
     monkeypatch.setattr(ai_parser.anthropic, "Anthropic", lambda **kwargs: _FakeAnthropicClient())
 
@@ -405,3 +417,36 @@ def test_parse_generic_deletes_gemini_cache_even_when_the_first_image_raises(mon
         )
 
     assert fake_client.caches.deleted_names == ["cachedContents/fake123"]
+
+
+def test_call_claude_json_streams_with_room_for_thinking(monkeypatch):
+    captured = {}
+
+    class _FakeAnthropicClient:
+        class messages:
+            @staticmethod
+            def stream(**kwargs):
+                captured.update(kwargs)
+                return _FakeClaudeJsonStream()
+
+    monkeypatch.setattr(ai_parser.anthropic, "Anthropic", lambda **kwargs: _FakeAnthropicClient())
+    ai_parser.call_claude_json("sk-ant-key", "claude-opus-5-5", "system prompt", "user")
+    assert captured["max_tokens"] == ai_parser.CLAUDE_JSON_MAX_TOKENS == 64000
+
+
+def test_call_claude_json_stops_a_call_that_runs_past_its_limit(monkeypatch):
+    class _SlowStream(_FakeClaudeJsonStream):
+        def __iter__(self):
+            return iter([object(), object()])
+
+    class _FakeAnthropicClient:
+        class messages:
+            @staticmethod
+            def stream(**kwargs):
+                return _SlowStream()
+
+    clock = iter([0.0, 0.0, ai_parser.CLAUDE_JSON_MAX_SECONDS + 1, ai_parser.CLAUDE_JSON_MAX_SECONDS + 1] + [700.0] * 10)
+    monkeypatch.setattr(ai_parser.time, "monotonic", lambda: next(clock))
+    monkeypatch.setattr(ai_parser.anthropic, "Anthropic", lambda **kwargs: _FakeAnthropicClient())
+    with pytest.raises(RuntimeError, match="did not respond within 600 seconds"):
+        ai_parser.call_claude_json("sk-ant-key", "claude-opus-5-5", "system prompt", "user")

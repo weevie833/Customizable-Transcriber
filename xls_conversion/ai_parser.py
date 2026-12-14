@@ -39,11 +39,11 @@ from xls_conversion.spreadsheet_export import SheetSpec, rows_to_csv, rows_to_xl
 AI_REQUEST_TIMEOUT_SECONDS = 90
 
 
-def _timeout_error(elapsed: float) -> RuntimeError:
+def _timeout_error(elapsed: float, limit: int = AI_REQUEST_TIMEOUT_SECONDS) -> RuntimeError:
     # SafeMessageError (a RuntimeError): app-written text, so a saved report
     # may show it as written instead of a generic sentence.
     return SafeMessageError(
-        f"The AI provider did not respond within {AI_REQUEST_TIMEOUT_SECONDS} seconds "
+        f"The AI provider did not respond within {limit} seconds "
         f"(waited {elapsed:.0f}s). Try again, or try a different model."
     )
 
@@ -1103,9 +1103,16 @@ class TruncatedResponseError(SafeMessageError):
 
 # Output cap for extraction calls. On Gemini 3.x thinking tokens share this
 # budget, so 8192 could be spent before a dense block's JSON was finished.
-# Claude stays under the SDK's non-streaming ceiling (~21k tokens).
 GEMINI_JSON_MAX_OUTPUT_TOKENS = 32768
-CLAUDE_JSON_MAX_TOKENS = 16000
+# Claude's max_tokens also covers its thinking, which is always on for the
+# Claude 5 models, so a dense block could run out before its JSON was done
+# (reviews/HARNESS_REVIEW_UNHOBBLING.md finding 4). Same cap as transcription
+# (core._transcribe_image_claude()); a value this high needs a streamed call.
+CLAUDE_JSON_MAX_TOKENS = 64000
+# A streamed call only times out when no data arrives for
+# AI_REQUEST_TIMEOUT_SECONDS, so this bounds the whole call instead. Same
+# limit as one transcription request (core.BATCH_REQUEST_TIMEOUT_SECONDS).
+CLAUDE_JSON_MAX_SECONDS = 600
 
 
 def _parse_json_response(raw: str) -> object:
@@ -1218,15 +1225,19 @@ def call_claude_json(
     # callers (detect_languages()).
     started = time.monotonic()
     try:
-        response = client.messages.create(
+        with client.messages.stream(
             model=model,
             max_tokens=CLAUDE_JSON_MAX_TOKENS,
-            # No temperature knob on this SDK's Messages API -- "high" effort is the
-            # closest available lever for consistent, careful extraction.
+            # Effort sets how much the model reasons (and so its cost), not how
+            # repeatable its output is.
             output_config={"effort": "high"},
             system=claude_system_param(system_prompt, use_prompt_cache),
             messages=[{"role": "user", "content": user_message}],
-        )
+        ) as stream:
+            for _event in stream:
+                if time.monotonic() - started > CLAUDE_JSON_MAX_SECONDS:
+                    raise _timeout_error(time.monotonic() - started, CLAUDE_JSON_MAX_SECONDS)
+            response = stream.get_final_message()
     except anthropic.APITimeoutError as exc:
         elapsed = time.monotonic() - started
         print(f"[xls-conversion] Claude {model} timed out after {elapsed:.1f}s")

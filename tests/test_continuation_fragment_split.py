@@ -13,6 +13,8 @@ trigger fired and an orphaned blank "act 2" row was exported.
 
 from __future__ import annotations
 
+from unittest import mock
+
 from xls_conversion import ai_parser
 
 CONFIG = ai_parser.RECORD_TYPES["civil_marriage"]
@@ -226,11 +228,14 @@ def test_preflight_does_not_count_a_continuation_fragment_as_an_entry(monkeypatc
 
 
 def test_preflight_still_reports_a_continuation_with_no_translation(monkeypatch):
-    result = _preflight(monkeypatch, {
-        "002": [{"entry_identifier": "1", "target_material_present": True}],
-        "003": [{"entry_identifier": "", "continues_previous_entry": True, "target_material_present": False}],
-        "004": [{"entry_identifier": "3", "target_material_present": True}],
-    })
+    # Read from the labels, no AI call: img_003's fragment has no English block.
+    text = TEXT.replace("English Translation: ACT-ONE-ENDING-EN\n\n", "")
+    monkeypatch.setattr(ai_parser, "call_ai_json", mock.Mock(side_effect=AssertionError("no AI call expected")))
+    result = ai_parser.preflight_generic(
+        text=text, image_range="", api_key="key", model="gemini-3.1-pro-preview",
+        target_language="English", target_role="translation", process_all=True,
+    )
     assert result["entries_reviewed"] == 2
     assert [i["code"] for i in result["issues"]] == ["target_material_missing"]
-    assert result["issues"][0]["entry_identifier"] == "(continuation)"
+    assert result["issues"][0]["image_number"] == "003"
+    assert "continuation" in result["issues"][0]["message"]

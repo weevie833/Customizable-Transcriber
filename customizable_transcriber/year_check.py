@@ -101,6 +101,9 @@ class YearCheckResult:
     text: str
     flagged_entries: int
     flagged_images: list[str]
+    # Image name -> one plain sentence per flagged entry, for a re-read
+    # request (recheck.py).
+    findings: dict[str, list[str]] = field(default_factory=dict)
 
 
 def _reference_year(
@@ -178,7 +181,12 @@ def flag_year_outliers(text: str, reverse_order: bool = False) -> YearCheckResul
         _add_note(lines, date_index, record.end, year_check_note(year, around))
 
     flagged_names = [record.name for record in reading if any(item[0] is record for item in to_flag)]
-    return YearCheckResult("\n".join(lines), len(to_flag), flagged_names)
+    findings: dict[str, list[str]] = {}
+    for record, _date_index, year, around in to_flag:
+        findings.setdefault(record.name, []).append(
+            f"an entry's year was read as {year}, but the images around it read about {around}"
+        )
+    return YearCheckResult("\n".join(lines), len(to_flag), flagged_names, findings)
 
 
 def apply_year_check(markdown_file: Path, reverse_order: bool, log) -> None:

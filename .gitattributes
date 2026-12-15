@@ -20,3 +20,5 @@ mac/ export-ignore
 requirements-dev.txt export-ignore
 .gitignore export-ignore
 .gitattributes export-ignore
+scripts/ export-ignore
+.opencodereview/ export-ignore

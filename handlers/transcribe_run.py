@@ -23,6 +23,7 @@ from run_support import (
     selected_file_type,
     selected_model,
     selected_profile_id,
+    selected_recheck_flagged,
     selected_zoom_pages,
 )
 
@@ -141,6 +142,7 @@ class TranscribeRunHandlerMixin:
             state["order"] = order
             state["file_type"] = file_type
             state["zoom_pages"] = selected_zoom_pages(form)
+            state["recheck_flagged"] = selected_recheck_flagged(form)
             state["profile_id"] = profile_id
             state["new_profile_name"] = new_profile_name
             state["role_context"] = role_context

@@ -162,6 +162,9 @@ class PageCheckResult:
     suggested_entries: int
     suggested_images: list[str]
     judged_images: int = 0
+    # Image name -> one plain sentence per misfit entry (not for suggested
+    # pages), for a re-read request (recheck.py).
+    findings: dict[str, list[str]] = field(default_factory=dict)
 
 
 def check_page_numbers(text: str, reverse_order: bool = False) -> PageCheckResult:
@@ -203,6 +206,7 @@ def check_page_numbers(text: str, reverse_order: bool = False) -> PageCheckResul
     flagged: list[str] = []
     suggested: list[str] = []
     flagged_count = suggested_count = judged = 0
+    findings: dict[str, list[str]] = {}
     for position, record in enumerate(reading):
         others = excluded - {position}
         expectations = _expectations(reading, position, others)
@@ -220,6 +224,10 @@ def check_page_numbers(text: str, reverse_order: bool = False) -> PageCheckResul
             for entry in misfits:
                 notes.append((entry.line, record.end, page_check_note(entry.page, best)))
                 flagged_count += 1
+                findings.setdefault(record.name, []).append(
+                    f"an entry's page number was read as {entry.page}, but the images around it suggest "
+                    f"{best.pages_text()}"
+                )
             if misfits:
                 flagged.append(record.name)
         elif record.entries:
@@ -240,6 +248,7 @@ def check_page_numbers(text: str, reverse_order: bool = False) -> PageCheckResul
         suggested_count,
         sorted(suggested, key=order.get),
         judged,
+        findings,
     )
 
 

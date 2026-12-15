@@ -488,7 +488,7 @@
     if (layoutLines.length > 2) parts.push(layoutLines.join("\n"));
 
     parts.push(
-      "Before you output anything, count the distinct " + meta.nounSingular + " entries actually visible on the page -- your entry count must equal that count: never more, never fewer. Do not add an entry unless you can point to its own text on the page you were given; never generate one from the formula, from a nearby date, or from pattern-completion. A fabricated entry is worse than a skipped one -- a skipped entry leaves a detectable gap, but a fabricated one reads exactly like a real record and will be trusted as one by every downstream user."
+      "Transcribe every " + meta.nounSingular + " entry visible on the page, and only those. Do not add an entry unless you can point to its own text on the page you were given; never generate one from the formula, from a nearby date, or from pattern-completion. A fabricated entry is worse than a skipped one -- a skipped entry leaves a detectable gap, but a fabricated one reads exactly like a real record and will be trusted as one by every downstream user."
     );
 
     // Unconditional for all 6 record types -- not gated behind a checkbox.
@@ -503,7 +503,7 @@
     // entries never span images.
     parts.push(
       "An entry in this register can continue onto a following page image. If the visible portion of an entry looks incomplete -- cut off mid-sentence, no closing signature or date -- do not treat that as an error and do not invent a plausible ending. Transcribe exactly what is visible and add a note in the Notes block: \"Entry appears to continue on the next image.\" " +
-      "The reverse can also happen: if this image's content appears to pick up mid-record -- no opening date or officiant clause, starting straight into witness names or a closing signature block -- transcribe it under the SAME locator/entry number as the record it continues, not as a new entry, and add a note: \"Entry appears to continue from the previous image.\" Do not attempt to reconstruct the missing opening; transcribe only what is visible. Both notes use this exact wording so the downstream XLS Conversion step can recognize and link the split record automatically -- do not paraphrase them."
+      "The reverse can also happen: if this image's content appears to pick up mid-record -- no opening date or officiant clause, starting straight into witness names or a closing signature block -- transcribe it under the same locator/entry number as the record it continues, not as a new entry, and add a note: \"Entry appears to continue from the previous image.\" Do not attempt to reconstruct the missing opening; transcribe only what is visible. Both notes use this exact wording so the downstream XLS Conversion step can recognize and link the split record automatically -- do not paraphrase them."
     );
 
     if (isCivil) {
@@ -750,16 +750,6 @@
       );
     }
 
-    parts.push([
-      "# FINAL CHECK BEFORE YOU OUTPUT",
-      "",
-      "1. One `" + transcriptionLabel + "` block" + (langs.length ? " and one " + langs.map(function (l) { return "`" + l + " Translation:`"; }).join(" and ") + " block" : "") + " for this image, and nothing else.",
-      "2. Every person on a line of their own, with their age on that line, and any household number on its own line above the head. People of one household, and its industrie, stacked with no blank line between them.",
-      "3. Every figure at the end of the line it belongs to; no column of bare numbers left over.",
-      "4. Headings on lines of their own, with a blank line before and after.",
-      "5. Nothing added to complete a household that begins or ends beyond this image.",
-      "6. No markdown, no notes, no START OF RECORD line.",
-    ].join("\n"));
     return parts.join("\n\n");
   }
 
@@ -1038,8 +1028,8 @@
     // count; a judicial delegation or certification statement -- see the
     // real 1850 Napoli "Atti di Morte" title page this was written
     // against) states no dated act at all. Without an explicit exception,
-    // the entry-count anti-hallucination check above ("your entry count
-    // must equal that count") reads as "zero acts visible -> output
+    // the anti-hallucination rule above ("Transcribe every entry visible on
+    // the page, and only those") reads as "zero acts visible -> output
     // nothing", silently dropping this content instead of preserving it.
     // Fixed by giving it its own locator ("Front Matter:", not "Preamble:"
     // -- the OUTPUT FORMAT rules above already use "no preamble" to mean
@@ -1130,13 +1120,6 @@
       parts.push("# NOTES\n\n" + notesLines.join(" "));
     }
 
-    var checklist = ["# FINAL CHECK BEFORE YOU OUTPUT", "",
-      "1. Every block separated by a blank line; " + language + (langs.length ? " and " + langs.join("/") : "") + " each on one line.",
-    ];
-    var next = 2;
-    if (langs.indexOf("English") !== -1) { checklist.push(next + ". Every English translation opens with \"On the Nth day of <Month> <year>.\" (except a continuation fragment, which has no date of its own)."); next++; }
-    checklist.push(next + ". No JSON, no code fences, no START OF RECORD line, no text outside the blocks.");
-    parts.push(checklist.join("\n"));
 
     return parts.join("\n\n");
   }

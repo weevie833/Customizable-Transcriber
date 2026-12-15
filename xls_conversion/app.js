@@ -478,31 +478,16 @@
 
   // Rough, unmeasured per-call latency bounds for one AI extraction request
   // (one image block) -- turns the AI-call estimate below into a ballpark
-  // wall-clock time. parse_generic()/preflight_generic() (xls_conversion/
-  // ai_parser.py) call the provider once per image block, sequentially and
-  // synchronously within a single request (continuation-merge logic needs
-  // each block's result before starting the next), so wall-clock time scales
-  // linearly with call count -- but real per-call latency varies a lot by
-  // model, page length, and transient-error retries, hence a range rather
-  // than a single number. Split by phase because the two prompts ask the
-  // model for very different amounts of work per call, not just a different
-  // system prompt: preflight_prompt_for() (ai_parser.py) asks only for entry
-  // boundaries plus a yes/no "is the target-language material present" and a
-  // short verbatim evidence string, while conversion's system_prompt asks for
-  // the full record-type field schema (names, dates, Latin declension
-  // resolution, lexicon matching, etc.) -- more output tokens, generally more
-  // latency per call. Neither range is calibrated against real timing data;
-  // revisit if this app ever logs actual elapsed-time-per-call.
-  const PREFLIGHT_SECONDS_PER_CALL_LOW = 6;
-  const PREFLIGHT_SECONDS_PER_CALL_HIGH = 15;
+  // wall-clock time. parse_generic() (xls_conversion/ai_parser.py) calls the
+  // provider once per image block, sequentially, so wall-clock time scales
+  // linearly with call count; real latency varies by model, page length and
+  // retries, hence a range. Not calibrated against real timing data.
   const CONVERSION_SECONDS_PER_CALL_LOW = 10;
   const CONVERSION_SECONDS_PER_CALL_HIGH = 25;
 
-  function formatEstimatedDuration(totalCalls, phase) {
-    const [secondsLow, secondsHigh] =
-      phase === "preflight"
-        ? [PREFLIGHT_SECONDS_PER_CALL_LOW, PREFLIGHT_SECONDS_PER_CALL_HIGH]
-        : [CONVERSION_SECONDS_PER_CALL_LOW, CONVERSION_SECONDS_PER_CALL_HIGH];
+  function formatEstimatedDuration(totalCalls) {
+    const secondsLow = CONVERSION_SECONDS_PER_CALL_LOW;
+    const secondsHigh = CONVERSION_SECONDS_PER_CALL_HIGH;
     const lowMinutes = (totalCalls * secondsLow) / 60;
     const highMinutes = (totalCalls * secondsHigh) / 60;
     if (highMinutes < 1) return "under a minute";
@@ -519,10 +504,12 @@
     }
     const languageCount = currentLanguageCountForEstimate();
     const totalCalls = imageCount * languageCount;
+    // Preflight reads a transcript made by this app without AI calls
+    // (preflight_entries_from_labels() in ai_parser.py); only images it
+    // can't read go to the AI, so only conversion is estimated here.
     scopeEstimateEl.textContent =
       `Estimated: ~${imageCount} image(s) × ${languageCount} language(s) = ~${totalCalls} AI calls ` +
-      `for preflight (${formatEstimatedDuration(totalCalls, "preflight")}), and again for conversion ` +
-      `(${formatEstimatedDuration(totalCalls, "conversion")}).`;
+      `for conversion (${formatEstimatedDuration(totalCalls)}).`;
   }
 
   function isLargeRun() {
@@ -538,7 +525,7 @@
     const totalCalls = imageCount * languageCount;
     return window.confirm(
       `This will process approximately ${imageCount} image(s) × ${languageCount} language(s) = ` +
-        `~${totalCalls} AI calls (${formatEstimatedDuration(totalCalls, actionLabel)}) for ${actionLabel}. Continue?`
+        `~${totalCalls} AI calls (${formatEstimatedDuration(totalCalls)}) for ${actionLabel}. Continue?`
     );
   }
 
@@ -566,7 +553,6 @@
       setMessage("Detect languages and choose at least one before running preflight.", true);
       return;
     }
-    if (!confirmLargeRunIfNeeded("preflight")) return;
 
     setBusy(true);
     languageRuns = {};
@@ -859,6 +845,9 @@
       `Entries reviewed: ${result.entries_reviewed}`,
       `${materialLabel}: ${result.target_material_found}`,
     ];
+    if (result.images_checked_by_ai) {
+      lines.push(`Images checked by AI (labels not recognised): ${result.images_checked_by_ai}`);
+    }
     lines.push("");
 
     if (result.issues.length) {

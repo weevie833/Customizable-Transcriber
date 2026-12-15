@@ -233,9 +233,11 @@ http://127.0.0.1:8765/xls-conversion
 
 XLS Conversion accepts a local DOCX transcription and produces downloadable
 XLSX and CSV files. Select the source type, image range, model, and API key,
-then run the semantic preflight before conversion. The preflight reviews the
-requested image range for existing English translations without changing the
-source content. Six record types are configured: Church Battesimi, Church
+then run the preflight before conversion. The preflight checks that every
+entry in the requested image range has the selected language's text, without
+changing the source. For a transcript made by this app it reads the block
+labels and makes no AI calls; only images whose text it can't read are sent
+to the AI. Six record types are configured: Church Battesimi, Church
 Matrimoni, Church Morti, Civil Nati, Civil Matrimoni, and Civil Morti.
 
 Choose the source folder with the `Browse…` button on the Transcribe or Test Mode page (native folder dialog); it's saved locally on your machine, not in the repo, and reused until you change it. Select a saved prompt profile before running; the selected profile controls the role/local context, reference material, and output format.

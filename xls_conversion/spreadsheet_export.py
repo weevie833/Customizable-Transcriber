@@ -13,10 +13,10 @@ from docx_package import strip_xml_illegal_chars
 # Battesimi's own numeric columns / zero-padded Image# column / hand-tuned
 # widths -- kept as explicit defaults so its existing call site (and output
 # bytes) are unaffected by the other 5 record types now passing their own.
-BATTESIMI_NUMERIC_COLUMNS = frozenset({2, 3, 5, 6, 8})
-BATTESIMI_PADDED_COLUMN = 2
+BATTESIMI_NUMERIC_COLUMNS = frozenset({1, 3, 4, 6, 7, 9})
+BATTESIMI_PADDED_COLUMN = 1
 BATTESIMI_COLUMN_WIDTHS = [
-    12, 12, 11, 11, 11, 11, 11, 11, 19, 19,
+    12, 12, 12, 11, 11, 11, 11, 11, 11, 19, 19,
     11, 19, 19, 32, 19, 19, 32, 34, 26, 42,
 ]
 

@@ -1,0 +1,34 @@
+{
+  "exclude": [
+    "reviews/**",
+    "docs/**",
+    "profiles/worksheets/node_modules/**"
+  ],
+  "rules": [
+    {
+      "path": "handlers/**/*.py",
+      "rule": "HTTP request handlers for a local single-user web app (127.0.0.1). Enforce:\n- Every state-changing request must pass the request-token check. The token is compared as bytes with hmac.compare_digest, never with ==.\n- Files are served for download only through app_state.output_file(), which confines paths to USER_OUTPUTS_DIR. Flag any handler that builds a filesystem path from request input without it.\n- Error text shown to the user: only SafeMessageError (real-time) and ItemError (batch) messages may be shown as written. Any other exception must map to a generic sentence; flag raw str(exc) or tracebacks reaching a response.\n- Run workers get the profile from approved_profile(); flag any worker that re-reads a profile from disk.\n- /run and /run-offpeak (and similar) must check the provider key against the selected model before any paid call.\n- Uploads and imports keep their size caps (profile import is 2 MB). Flag removed or bypassed caps.",
+      "merge_system_rule": true
+    },
+    {
+      "path": "{customizable_transcriber/**/*.py,batch_transcription.py,transcript_translation.py,translation_offpeak.py,run_support.py}",
+      "rule": "Calls to paid AI providers (Gemini, Claude). Enforce:\n- customizable_transcriber/stop_reasons.py is the ONLY place stop reasons are classified. Flag any adapter or ledger code that checks finish/stop reasons itself.\n- Any stop reason that is not a known complete reason must keep an [INCOMPLETE: notice; refusals and safety blocks must fail the page. Never silently treat incomplete or blank provider output as success.\n- Off-peak Stop must be honoured before each image and just before create.\n- Output files are published all-or-nothing (publish_outputs with os.link); flag any code that can overwrite an existing output or leave a partial set.\n- Output names must be planned and length-checked before any paid call.\n- Never log or write API keys, request tokens, or full provider request bodies.",
+      "merge_system_rule": true
+    },
+    {
+      "path": "{profiles_store.py,app_state.py,http_utils.py,update_check.py,launch.py,app.py}",
+      "rule": "Core storage, settings and networking. Enforce:\n- The request-token file and USER_DATA_DIR/.env are written via restrict_to_owner() (mode 0600 on POSIX). Flag new secret files written without it.\n- A profile file whose id fails _VALID_PROFILE_ID is not a profile; flag lookups that skip this check. Runs use exact profile lookup, never a fuzzy or prefix match.\n- User data lives outside the repo (USER_DATA_DIR / USER_OUTPUTS_DIR). Flag code that writes user data into the app folder.\n- The update check accepts redirects only within github.com and must stay disabled when CT_NO_UPDATE_CHECK=1.\n- The server must bind only to 127.0.0.1.",
+      "merge_system_rule": true
+    },
+    {
+      "path": "{static/**/*.js,pages/**/*.py,xls_conversion/**/*.js,xls_conversion/**/*.html}",
+      "rule": "User interface, shipped in English and Italian, held to WCAG 2.1 AA. Enforce:\n- Every new user-visible string (labels, alerts, status text, JS-rewritten labels, file-picker text) must have an Italian entry in static/i18n.js. Flag hard-coded English that bypasses i18n.\n- Keep accessibility: radio groups use fieldset/legend; status regions keep role=status / aria-live; form controls have associated labels; the skip link stays the first focusable element.\n- Never insert provider output, file names or profile text into the DOM with innerHTML unless escaped.",
+      "merge_system_rule": true
+    },
+    {
+      "path": "{*.sh,*.command,*.bat,mac/**,.github/workflows/**}",
+      "rule": "Installers, launchers and release workflows. Enforce:\n- .bat files keep CRLF endings; .sh and .command files keep LF (see .gitattributes).\n- Downloaded runtimes and tools are pinned by version AND checksum; flag unpinned downloads or removed hash checks.\n- Installers back up the venv before a package update and restore it on failure; flag changes that drop this.\n- mac/build.sh with CT_RELEASE=1 must refuse to build without signing and notarization inputs.\n- GitHub Actions use pinned action versions and least-privilege permissions; no secrets echoed to logs.",
+      "merge_system_rule": true
+    }
+  ]
+}

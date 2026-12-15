@@ -73,6 +73,8 @@ state = {
     "file_type": "jpeg",
     # Transcribe page's Page zoom checkbox, remembered like order/file_type.
     "zoom_pages": False,
+    # Transcribe page's "Re-read flagged pages" checkbox (recheck.py).
+    "recheck_flagged": False,
     "profile_id": "",
     "new_profile_name": "",
     "role_context": "",
@@ -519,6 +521,7 @@ def reset_ui_state() -> bool:
         state["order"] = "oldest"
         state["file_type"] = "jpeg"
         state["zoom_pages"] = False
+        state["recheck_flagged"] = False
         state["profile_id"] = ""
         state["new_profile_name"] = ""
         state["role_context"] = ""

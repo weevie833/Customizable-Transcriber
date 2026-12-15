@@ -17,7 +17,7 @@ def _row(config, **values):
 @pytest.mark.parametrize("record_type", sorted(RECORD_TYPES))
 def test_blank_never_erases_and_blanks_are_filled_for_every_record_type(record_type):
     config = RECORD_TYPES[record_type]
-    data_fields = [f for f in config.fields if f not in ("notes", "image_link", "image_number", "act_number", "page_number")]
+    data_fields = [f for f in config.fields if f not in ("notes", "image_link", "image_number", "act_number", "page_number", "entry_number")]
     keep, fill = data_fields[0], data_fields[1]
     previous = _row(config, **{keep: "Original", fill: ""})
     merged = _row(config, **{keep: "", fill: "New fact"})
@@ -32,7 +32,7 @@ def test_blank_never_erases_and_blanks_are_filled_for_every_record_type(record_t
 @pytest.mark.parametrize("record_type", sorted(RECORD_TYPES))
 def test_conflicting_value_keeps_original_and_is_reported(record_type):
     config = RECORD_TYPES[record_type]
-    field = next(f for f in config.fields if f not in ("notes", "image_link", "image_number", "act_number", "page_number"))
+    field = next(f for f in config.fields if f not in ("notes", "image_link", "image_number", "act_number", "page_number", "entry_number"))
     row, conflicts = apply_merge_invariants(config, _row(config, **{field: "Ferrajolo"}), _row(config, **{field: "Ferraiolo"}))
     assert row[field] == "Ferrajolo"
     assert conflicts == [f'{field}: kept "Ferrajolo" (continuation returned "Ferraiolo")']

@@ -5,6 +5,7 @@ import json
 import random
 import re
 import time
+from collections import defaultdict
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from itertools import pairwise
@@ -122,7 +123,7 @@ GENERAL_EXTRACTION_RULES = f"""GENERAL RULES:
 - Split given names from surnames. Keep Italian surname prefixes such as da, dal, de, del, della, di, la, le, li, and lo with the surname.
 - Strip honorifics from name fields, but retain relevant titles, occupations, status, age, residence, origin, legitimacy, and relationship information in the appropriate field.
 - A place of origin written after a person's full name (for example "Antonius Mauro di Lany" or "Petrus Carpenterio da Nocera") is not part of the surname: the surname is "Mauro" or "Carpenterio", and the origin stays with the given name ("Antonius di Lany", "Petrus da Nocera"). This is different from a surname prefix, which stands directly before the surname itself with no other surname before it ("Joseph di Natale").
-- A Marginal Heading block may begin with an "Entry N - " locator prefix immediately before a name (for example "Entry 4 - Laurentius Sansone"). That number is the register's own entry number, not part of the name -- exclude it from every name field.
+- A Marginal Heading block may begin with an "Entry N - " locator prefix immediately before a name (for example "Entry 4 - Laurentius Sansone"). That number is the register's own entry number, not part of the name -- exclude it from every name field (and copy it into entry_number when that field exists).
 - image_link: always output "" (the app fills this column itself; never write anything here).
 - A final "Notes:" line at the very end of a block, after the last entry's other blocks (for example "Notes: ENTRY CONTINUES ON THE NEXT IMAGE -- ..."), is that last entry's note. It is never an entry of its own.
 - When an entry says "on the same day", "on the aforementioned day", "on the aforesaid day", "on the said day", or equivalent language, inherit the date from the preceding entry.
@@ -135,6 +136,7 @@ GENERAL_EXTRACTION_RULES = f"""GENERAL RULES:
 
 BATTESIMI_GROUP_HEADERS = [
     "Record",
+    "",
     "",
     "Baptism",
     "",
@@ -157,8 +159,9 @@ BATTESIMI_GROUP_HEADERS = [
 ]
 
 BATTESIMI_COLUMN_HEADERS = [
-    "Page #",
     "Image #",
+    "Page #",
+    "Entry #",
     "Year",
     "Month",
     "Day",
@@ -180,8 +183,9 @@ BATTESIMI_COLUMN_HEADERS = [
 ]
 
 BATTESIMI_FIELDS = [
-    "page_number",
     "image_number",
+    "page_number",
+    "entry_number",
     "baptism_year",
     "baptism_month",
     "baptism_day",
@@ -207,8 +211,9 @@ BATTESIMI_SYSTEM_PROMPT = """You are a specialist extracting structured data fro
 Return a JSON array containing one object for every baptism entry. Return only valid JSON with no Markdown or commentary.
 
 FIELDS — every object must contain all of these string fields:
-- page_number: source register page number, not the baptism entry number and not an output row number; use "" if the source page is not stated
 - image_number: copy the supplied image number, or ""
+- page_number: source register page number, not the baptism entry number and not an output row number; use "" if the source page is not stated
+- entry_number: the register's own entry number for this record, digits only, taken from the "Entry N - " prefix at the start of its Marginal Heading block; "" if the transcription gives none. Never use the locator line ("Page 34:", "Entry 3:"), the image number, or a row count as the entry number
 - baptism_year: four-digit baptism year, or ""
 - baptism_month: full English month name such as "January", or ""
 - baptism_day: numeric day without a leading zero, or ""
@@ -252,7 +257,7 @@ PAGE AND DATES:
 INDIVIDUAL AND PARENTS:
 - The Marginal Heading block, if present, may identify the child even when the translation only says "was given the name".
 - If only the child's given name appears in the translation, use a supported surname from the Marginal Heading block or parents; otherwise retain the given name without inventing a surname.
-- The Marginal Heading may begin with an "Entry N - " locator prefix immediately before the name (for example "Entry 4 - Laurentius Sansone"). That number is the register's own entry number, not part of the name -- never include it in individual_given_name, individual_last_name, or any other name field.
+- The Marginal Heading may begin with an "Entry N - " locator prefix immediately before the name (for example "Entry 4 - Laurentius Sansone"). That number is the register's own entry number, not part of the name -- put it in entry_number and never include it in individual_given_name, individual_last_name, or any other name field.
 - Extract the father and mother from language such as "born to the spouses", "born to", or "son/daughter/child of".
 - Infer gender from explicit sex terms, son/daughter language, grammatical gender, and clearly gendered given names. Use "Male" or "Female"; leave blank only when a reliable inference cannot be made.
 - In each parent's Other Information field, briefly summarize all other stated details relevant to that parent, including deceased status, occupation, residence, place of origin, age, legitimacy context, titles, and relationship details.
@@ -427,12 +432,12 @@ def _generic_column_widths(field_count: int, locator_columns: int) -> tuple[int,
 
 
 MATRIMONI_GROUP_HEADERS = [
-    "Record", "", "Marriage", "", "", "Groom", "", "", "", "", "",
+    "Record", "", "", "Marriage", "", "", "Groom", "", "", "", "", "",
     "Bride", "", "", "", "", "", "Witnesses", "Image Link", "Notes",
 ]
 
 MATRIMONI_COLUMN_HEADERS = [
-    "Page #", "Image #", "Year", "Month", "Day",
+    "Image #", "Page #", "Entry #", "Year", "Month", "Day",
     "Given Name", "Last Name", "Father's Given Name", "Father's Last Name",
     "Mother's Given Name", "Mother's Last Name",
     "Given Name", "Last Name", "Father's Given Name", "Father's Last Name",
@@ -441,7 +446,7 @@ MATRIMONI_COLUMN_HEADERS = [
 ]
 
 MATRIMONI_FIELDS = [
-    "page_number", "image_number", "marriage_year", "marriage_month", "marriage_day",
+    "image_number", "page_number", "entry_number", "marriage_year", "marriage_month", "marriage_day",
     "groom_given_name", "groom_last_name", "groom_father_given_name", "groom_father_last_name",
     "groom_mother_given_name", "groom_mother_last_name",
     "bride_given_name", "bride_last_name", "bride_father_given_name", "bride_father_last_name",
@@ -455,8 +460,9 @@ MATRIMONI_SYSTEM_PROMPT = (
 Return a JSON array containing one object for every marriage entry. Return only valid JSON with no Markdown or commentary.
 
 FIELDS — every object must contain all of these string fields:
-- page_number: source register page number, not the marriage entry number and not an output row number; use "" if the source page is not stated
 - image_number: copy the supplied image number, or ""
+- page_number: source register page number, not the marriage entry number and not an output row number; use "" if the source page is not stated
+- entry_number: the register's own entry number for this record, digits only, taken from the "Entry N - " prefix at the start of its Marginal Heading block; "" if the transcription gives none. Never use the locator line ("Page 34:", "Entry 3:"), the image number, or a row count as the entry number
 - marriage_year: four-digit marriage year, or ""
 - marriage_month: full English month name such as "January", or ""
 - marriage_day: numeric day without a leading zero, or ""
@@ -498,12 +504,12 @@ NOTES:
 
 
 MORTI_GROUP_HEADERS = [
-    "Record", "", "Death", "", "", "Individual", "", "", "", "", "",
+    "Record", "", "", "Death", "", "", "Individual", "", "", "", "", "",
     "Father", "", "Mother", "", "Spouse", "", "", "Image Link", "Notes",
 ]
 
 MORTI_COLUMN_HEADERS = [
-    "Page #", "Image #", "Year", "Month", "Day",
+    "Image #", "Page #", "Entry #", "Year", "Month", "Day",
     "Given Name", "Last Name", "Gender", "Age", "Est. Birth Year", "Occupation",
     "Given Name", "Last Name", "Given Name", "Last Name",
     "Widowed/Married", "Given Name", "Last Name",
@@ -511,7 +517,7 @@ MORTI_COLUMN_HEADERS = [
 ]
 
 MORTI_FIELDS = [
-    "page_number", "image_number", "death_year", "death_month", "death_day",
+    "image_number", "page_number", "entry_number", "death_year", "death_month", "death_day",
     "individual_given_name", "individual_last_name", "gender", "age", "est_birth_year", "occupation",
     "father_given_name", "father_last_name", "mother_given_name", "mother_last_name",
     "spouse_status", "spouse_given_name", "spouse_last_name",
@@ -524,8 +530,9 @@ MORTI_SYSTEM_PROMPT = (
 Return a JSON array containing one object for every death entry. Return only valid JSON with no Markdown or commentary.
 
 FIELDS — every object must contain all of these string fields:
-- page_number: source register page number, not the death entry number and not an output row number; use "" if the source page is not stated
 - image_number: copy the supplied image number, or ""
+- page_number: source register page number, not the death entry number and not an output row number; use "" if the source page is not stated
+- entry_number: the register's own entry number for this record, digits only, taken from the "Entry N - " prefix at the start of its Marginal Heading block; "" if the transcription gives none. Never use the locator line ("Page 34:", "Entry 3:"), the image number, or a row count as the entry number
 - death_year: four-digit death year, or ""
 - death_month: full English month name such as "January", or ""
 - death_day: numeric day without a leading zero, or ""
@@ -820,9 +827,9 @@ RECORD_TYPES: dict[str, RecordTypeConfig] = {
         system_prompt=BATTESIMI_SYSTEM_PROMPT,
         carry_forward_fields=("page_number", "baptism_year", "baptism_month", "baptism_day"),
         gender_fields=("gender",),
-        numeric_columns=frozenset({2, 3, 5, 6, 8}),
-        padded_column=2,
-        column_widths=(12, 12, 11, 11, 11, 11, 11, 11, 19, 19, 11, 19, 19, 32, 19, 19, 32, 34, 26, 42),
+        numeric_columns=frozenset({1, 3, 4, 6, 7, 9}),
+        padded_column=1,
+        column_widths=(12, 12, 12, 11, 11, 11, 11, 11, 11, 19, 19, 11, 19, 19, 32, 19, 19, 32, 34, 26, 42),
         post_process_fields=("father_other_information", "mother_other_information"),
     ),
     "matrimoni": RecordTypeConfig(
@@ -834,9 +841,9 @@ RECORD_TYPES: dict[str, RecordTypeConfig] = {
         fields=MATRIMONI_FIELDS,
         system_prompt=MATRIMONI_SYSTEM_PROMPT,
         carry_forward_fields=("page_number", "marriage_year", "marriage_month", "marriage_day"),
-        numeric_columns=frozenset({2, 3, 5}),
-        padded_column=2,
-        column_widths=_generic_column_widths(len(MATRIMONI_FIELDS), locator_columns=2),
+        numeric_columns=frozenset({1, 3, 4, 6}),
+        padded_column=1,
+        column_widths=_generic_column_widths(len(MATRIMONI_FIELDS), locator_columns=3),
     ),
     "morti": RecordTypeConfig(
         key="morti",
@@ -848,9 +855,9 @@ RECORD_TYPES: dict[str, RecordTypeConfig] = {
         system_prompt=MORTI_SYSTEM_PROMPT,
         carry_forward_fields=("page_number", "death_year", "death_month", "death_day"),
         gender_fields=("gender",),
-        numeric_columns=frozenset({2, 3, 5, 9, 10}),
-        padded_column=2,
-        column_widths=_generic_column_widths(len(MORTI_FIELDS), locator_columns=2),
+        numeric_columns=frozenset({1, 3, 4, 6, 10, 11}),
+        padded_column=1,
+        column_widths=_generic_column_widths(len(MORTI_FIELDS), locator_columns=3),
     ),
     "civil_birth": RecordTypeConfig(
         key="civil_birth",
@@ -2125,6 +2132,53 @@ def chunk_block_by_entries(block_text: str, max_entries: int = MAX_ENTRIES_PER_C
     return [chunk for chunk in chunks if chunk]
 
 
+# The register's own entry number, as the transcription prompt writes it: an
+# "Entry N - " prefix before the name in a Marginal Heading block (the
+# "Entry N -" core rule in prompt_builder_content.py). Tolerates markdown bold.
+# A locator line ("Page 34 - Entry 1:", "Entry 3:") ends in a colon, not a
+# dash, so it never matches; those numbers are the app's own per-image count.
+_ENTRY_NUMBER_PREFIX_RE = re.compile(r"\bEntry[\s*_]+(\d+)[\s*_]*[-–—]\s", re.IGNORECASE)
+_ENTRY_NUMBER_VALUE_RE = re.compile(r"(?:entry\s*)?#?\s*(\d+)\.?", re.IGNORECASE)
+
+
+def entry_numbers_in(block_text: str) -> set[str]:
+    """Entry numbers the transcription itself gives in this block's marginal
+    headings, without leading zeros."""
+    return {
+        str(int(match.group(1)))
+        for line in block_text.split("\n")
+        if not _ENTRY_LOCATOR_LINE_RE.match(line)
+        for match in _ENTRY_NUMBER_PREFIX_RE.finditer(line)
+    }
+
+
+def check_entry_numbers(rows: list[dict[str, object]], blocks: list[dict[str, str]]) -> list[str]:
+    """Keep an extracted entry number only if the transcription of one of the
+    row's own images gives it as an "Entry N - " prefix; blank it otherwise,
+    so a page number, locator count or invented value never reaches the
+    Entry # column. Returns one exception-log line per blanked value."""
+    by_image: dict[str, set[str]] = defaultdict(set)
+    for block in blocks:
+        by_image[str(block["image_number"])] |= entry_numbers_in(block["text"])
+    problems: list[str] = []
+    for row in rows:
+        value = str(row.get("entry_number") or "").strip()
+        if not value:
+            continue
+        match = _ENTRY_NUMBER_VALUE_RE.fullmatch(value)
+        number = str(int(match.group(1))) if match else ""
+        images = row.get("_source_images") or [row.get("_image_number", "")]
+        if number and any(number in by_image.get(str(image), ()) for image in images):
+            row["entry_number"] = number
+            continue
+        row["entry_number"] = ""
+        problems.append(
+            f"Image {images[0] or 'unknown'}: entry number \"{value}\" is not an \"Entry N -\" number "
+            "in the transcription; Entry # left blank."
+        )
+    return problems
+
+
 def count_entry_locators(block_text: str) -> int:
     """Entries the transcription itself declares, counted from locator lines."""
     return sum(1 for line in block_text.split("\n") if _ENTRY_LOCATOR_LINE_RE.match(line))
@@ -2571,6 +2625,8 @@ def parse_generic(
                 if clause and not _says_continues_from_previous(clause)
             ]
             row["notes"] = "; ".join(kept)
+    if "entry_number" in config.fields:
+        exceptions.extend(check_entry_numbers(rows, blocks))
     clean_rows = [
         {key: value for key, value in row.items() if not key.startswith("_")} for row in rows
     ]

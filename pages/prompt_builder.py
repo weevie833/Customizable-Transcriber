@@ -665,7 +665,7 @@ def prompt_builder_page(
       </div>
 
       <p class="hint">Abbreviation key — common terms (toggle on what applies)</p>
-      <div class="pb-checklist pb-checklist-2col" id="pb-latin-abbrev-checklist">
+      <div class="pb-checklist pb-checklist-stacked" id="pb-latin-abbrev-checklist">
         {common_abbrev_checklist}
       </div>
       <div class="pb-checklist pb-checklist-stacked" id="pb-morti-abbrev-checklist" hidden>

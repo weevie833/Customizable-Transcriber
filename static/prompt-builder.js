@@ -823,6 +823,20 @@
     pbRows("pb-abbrev-rows", ["pb-abbrev-written", "pb-abbrev-expansion", "pb-abbrev-meaning"]).forEach(function (row) {
       abbrevRows.push([row[0], row[1], row[2]]);
     });
+    // One row per written form: a later, more specific entry (the Morti
+    // preset for q.m, or the user's own row) replaces an earlier one in place.
+    var abbrevByWritten = {};
+    abbrevRows = abbrevRows.filter(function (row) {
+      var key = (row[0] || "").trim();
+      if (!key) return true;
+      if (abbrevByWritten.hasOwnProperty(key)) {
+        abbrevByWritten[key].length = 0;
+        Array.prototype.push.apply(abbrevByWritten[key], row);
+        return false;
+      }
+      abbrevByWritten[key] = row;
+      return true;
+    });
     if (abbrevRows.length) {
       var abbrevLines = ["# ABBREVIATION KEY", "", "| Written | Expansion | Meaning |", "|---|---|---|"];
       abbrevRows.forEach(function (row) {

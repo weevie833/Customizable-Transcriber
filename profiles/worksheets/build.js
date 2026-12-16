@@ -198,6 +198,24 @@ function strings(lang) {
           "jug. = jugales (coppia sposata)",
           "d.ti = dicti (del suddetto)",
           "D. = Don / Dominus (titolo di cortesia per il clero e i nobili)",
+          "C.S.M.E. / com. S.M.E. = in communione Sanctae Matris Ecclesiae (in comunione con la Santa Madre Chiesa)",
+          "SS. Sac.tis / SS. Sacramentis = Sanctissimis Sacramentis (i santissimi sacramenti)",
+          "SS. Viatico = Sanctissimo Viatico (il santo viatico)",
+          "S.O. = Sancti Olei (del santo olio, cioè l'estrema unzione)",
+          "q.m = quondam (il fu)",
+          "cir. / circ. = circiter (circa, di un'età)",
+          "D.ni = Domini (del Signore)",
+          "milles.mo / septing.mo / Quadrag.mo = millesimo / septingentesimo / quadragesimo (numerali dell'anno)",
+          "d.r / dic.r = dicitur (è detto, di un luogo)",
+          "am.a / Am.am = animam (anima)",
+          "C.pus = corpus (corpo)",
+          "T.rae = Terrae (della Terra, cioè il paese)",
+          "Par.li = Parochiali (nella chiesa parrocchiale)",
+          "Par.us = Parochus (parroco)",
+          "Coad. = Coadjutor (coadiutore, sacerdote assistente)",
+          "Oec.us = Oeconomus (economo della parrocchia)",
+          "Ap.lis = Aprilis (aprile)",
+          "In fidem &. = In fidem etc. (in fede, formula di chiusura)",
         ]
       : [
           "Sac.os = sacerdos (priest)",
@@ -208,6 +226,24 @@ function strings(lang) {
           "jug. = jugales (married couple)",
           "d.ti = dicti (of the said)",
           "D. = Don / Dominus (courtesy title for clergy and gentry)",
+          "C.S.M.E. / com. S.M.E. = in communione Sanctae Matris Ecclesiae (in communion with Holy Mother Church)",
+          "SS. Sac.tis / SS. Sacramentis = Sanctissimis Sacramentis (the most holy sacraments)",
+          "SS. Viatico = Sanctissimo Viatico (the Holy Viaticum)",
+          "S.O. = Sancti Olei (of the Holy Oil, i.e. extreme unction)",
+          "q.m = quondam (the late)",
+          "cir. / circ. = circiter (about, of an age)",
+          "D.ni = Domini (of the Lord)",
+          "milles.mo / septing.mo / Quadrag.mo = millesimo / septingentesimo / quadragesimo (year words)",
+          "d.r / dic.r = dicitur (is called, of a place)",
+          "am.a / Am.am = animam (soul)",
+          "C.pus = corpus (body)",
+          "T.rae = Terrae (of the Terra, i.e. town)",
+          "Par.li = Parochiali (in the parish church)",
+          "Par.us = Parochus (parish priest)",
+          "Coad. = Coadjutor (assistant priest)",
+          "Oec.us = Oeconomus (administrator of the parish)",
+          "Ap.lis = Aprilis (April)",
+          "In fidem &. = In fidem etc. (in witness thereof, closing formula)",
         ],
     addMoreAbbrev: it
       ? "Aggiungi qui sotto le tue ulteriori abbreviazioni (come scritta = espansione = significato):"
@@ -771,6 +807,15 @@ function section3Civil(S, includeWedding, includeBaptism) {
 
 // ---------- Section 2 ----------
 
+// A type's own item replaces a common one with the same written form
+// ("q.m = ..."), as the Prompt Builder page does when it builds the key.
+function mergeAbbrevItems(common, extra) {
+  const written = (item) => item.split(" = ")[0];
+  const extraByWritten = new Map(extra.map((item) => [written(item), item]));
+  const merged = common.map((item) => extraByWritten.get(written(item)) || item);
+  return merged.concat(extra.filter((item) => !common.some((c) => written(c) === written(item))));
+}
+
 function section2(S, type) {
   const out = [
     ...sectionHeading(2, S.s2Title, S.s2Caption),
@@ -807,7 +852,7 @@ function section2(S, type) {
 
   out.push(fieldLabel(S.abbrevLabel));
   out.push(defaultCheckedNote(S));
-  out.push(...checklistUnchecked(S.abbrevItems));
+  out.push(...checklistUnchecked(mergeAbbrevItems(S.abbrevItems, type.extraAbbrevItems || [])));
   out.push(hint(S.addMoreAbbrev));
   out.push(...blankLines(3));
   out.push(soloCheckbox(S, S.expandAbbrevItem));
@@ -970,6 +1015,21 @@ const TYPES = {
       en: ["vidua = widow", "viduus = widower", "conjux / uxor = spouse / wife"],
       it: ["vidua = vedova", "viduus = vedovo", "conjux / uxor = coniuge / moglie"],
     },
+    // Same presets as PROMPT_BUILDER_MORTI_ABBREVIATIONS in prompt_builder_content.py.
+    extraAbbrevItems: {
+      en: [
+        "infans baptizatus/a = a baptized infant (no age given)",
+        "infans abortivus = a stillborn infant (usually baptized at home; no given name)",
+        "q.m = quondam (the late: the father or husband named is already dead)",
+        "huius Parochiae / huius Terrae = of this parish / of (place of origin)",
+      ],
+      it: [
+        "infans baptizatus/a = un infante battezzato (età non indicata)",
+        "infans abortivus = un infante nato morto (di solito battezzato in casa; senza nome)",
+        "q.m = quondam (il fu: il padre o il marito nominato è già morto)",
+        "huius Parochiae / huius Terrae = di questa parrocchia / di (luogo di origine)",
+      ],
+    },
   },
 };
 
@@ -1097,6 +1157,7 @@ function buildDoc(lang, type, isCivil = false) {
     marginalPlaceholder: type.marginalPlaceholder,
     formulaFields: type.formulaFields[lang],
     roleVocab: type.roleVocab[lang],
+    extraAbbrevItems: type.extraAbbrevItems ? type.extraAbbrevItems[lang] : [],
   };
 
   const children = isCivil

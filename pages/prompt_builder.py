@@ -16,6 +16,7 @@ from prompt_builder_content import (
     LINE_STRUCTURE_CORE_RULE,
     LINE_STRUCTURE_MARKER,
     PROMPT_BUILDER_CATASTO_ABBREVIATIONS,
+    PROMPT_BUILDER_MORTI_ABBREVIATIONS,
     PROMPT_BUILDER_COMMON_ABBREVIATIONS,
     EXPANDED_ABBREVIATIONS_CORE_RULE,
     EXPANDED_ABBREVIATIONS_MARKER,
@@ -433,6 +434,7 @@ def prompt_builder_page(
     scribal_checklist = pb_checklist_html("scribalQuirks", PROMPT_BUILDER_SCRIBAL_QUIRKS)
     common_abbrev_checklist = pb_common_abbrev_checklist_html()
     catasto_abbrev_checklist = pb_common_abbrev_checklist_html("catastoAbbrev", PROMPT_BUILDER_CATASTO_ABBREVIATIONS)
+    morti_abbrev_checklist = pb_common_abbrev_checklist_html("mortiAbbrev", PROMPT_BUILDER_MORTI_ABBREVIATIONS)
 
     return f"""<!doctype html>
 <html lang="en">
@@ -663,8 +665,11 @@ def prompt_builder_page(
       </div>
 
       <p class="hint">Abbreviation key — common terms (toggle on what applies)</p>
-      <div class="pb-checklist pb-checklist-2col" id="pb-latin-abbrev-checklist">
+      <div class="pb-checklist pb-checklist-stacked" id="pb-latin-abbrev-checklist">
         {common_abbrev_checklist}
+      </div>
+      <div class="pb-checklist pb-checklist-stacked" id="pb-morti-abbrev-checklist" hidden>
+        {morti_abbrev_checklist}
       </div>
       <div class="pb-checklist pb-checklist-stacked" id="pb-catasto-abbrev-checklist" hidden>
         {catasto_abbrev_checklist}

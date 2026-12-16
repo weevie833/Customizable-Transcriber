@@ -344,8 +344,35 @@ def check_claude_batch_envelope(images: list[Path], system_prompt: str) -> None:
         )
 
 
+def _aggregate_limit_message(total_bytes: int, limit: int, zoom_pages: bool) -> str:
+    total_mb = f"{total_bytes / 1_000_000:,.0f}"
+    limit_mb = f"{limit / 1_000_000:,.0f}"
+    split = "split the folder into smaller batches (e.g. by sub-folder or date range) and run each one separately"
+    if not zoom_pages:
+        return (
+            f"This folder's source images total about {total_mb} MB, over the {limit_mb} MB limit "
+            f"for a single off-peak batch. To run it off-peak, {split}."
+        )
+    # Rende Morti (2026-12-15): a 460 MB folder was refused at 250 MB and the
+    # message never said Page zoom had halved the limit, so the user could not
+    # see that turning it off would have let the whole folder through.
+    full_mb = f"{MAX_BATCH_AGGREGATE_BYTES / 1_000_000:,.0f}"
+    reason = (
+        f"This folder's source images total about {total_mb} MB, over the {limit_mb} MB limit for a "
+        f"single off-peak batch with Page zoom on. Page zoom sends each photo with two enlarged page "
+        f"crops, so its limit is half the usual {full_mb} MB."
+    )
+    if total_bytes <= MAX_BATCH_AGGREGATE_BYTES:
+        return f"{reason} To run it off-peak, either turn Page zoom off for this run or {split}."
+    return f"{reason} Turning Page zoom off would not be enough for this folder: {split}."
+
+
 def validated_images(
-    image_folder: Path, extensions, reverse_order: bool = False, aggregate_limit: int | None = None
+    image_folder: Path,
+    extensions,
+    reverse_order: bool = False,
+    aggregate_limit: int | None = None,
+    zoom_pages: bool = False,
 ) -> list[Path]:
     """Same discovery + per-file validation run_batch() already applies to
     every image before sending it anywhere -- reused here rather than
@@ -361,7 +388,7 @@ def validated_images(
     alongside the existing per-file validate_batch_source_file() calls
     (which already stat() every file) rather than statting each file twice."""
     if aggregate_limit is None:
-        aggregate_limit = MAX_BATCH_AGGREGATE_BYTES
+        aggregate_limit = MAX_BATCH_AGGREGATE_BYTES // 2 if zoom_pages else MAX_BATCH_AGGREGATE_BYTES
     files = source_files(image_folder, extensions, reverse_order=reverse_order)
     if len(files) > MAX_BATCH_IMAGE_COUNT:
         raise BatchSubmissionError(
@@ -374,11 +401,8 @@ def validated_images(
         validate_batch_source_file(path, image_folder)
         total_bytes += path.stat().st_size
         if total_bytes > aggregate_limit:
-            raise BatchSubmissionError(
-                f"This folder's source images total over {aggregate_limit / 1_000_000:,.0f} MB "
-                "combined, over the aggregate limit for a single off-peak batch. Split it into smaller "
-                "batches (e.g. by sub-folder or date range) and run each one separately."
-            )
+            folder_bytes = sum(other.stat().st_size for other in files)
+            raise BatchSubmissionError(_aggregate_limit_message(folder_bytes, aggregate_limit, zoom_pages))
     return files
 
 
@@ -894,7 +918,7 @@ def _validate_and_submit(
         image_folder,
         extensions,
         reverse_order=reverse_order,
-        aggregate_limit=MAX_BATCH_AGGREGATE_BYTES // 2 if zoom_pages else None,
+        zoom_pages=zoom_pages,
     )
     if not images:
         raise BatchSubmissionError("No source images were found in the selected folder.")

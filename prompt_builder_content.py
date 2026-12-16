@@ -242,12 +242,9 @@ PROMPT_BUILDER_RECORD_TYPES: dict[str, dict] = {
     },
 }
 
-# Rendered in a fixed 2-column grid (.pb-checklist-2col, 8 items -> 4 rows).
-# Column width auto-fits the longer label in each column, so nothing here
-# needs a specific position to avoid wrapping -- unlike the earlier 3-column
-# layout this replaced, where "D. = Don / Dominus (courtesy title for clergy
-# and gentry)" had to be placed last to land in the one column wide enough
-# for it.
+# Rendered as one stacked column (.pb-checklist-stacked): the longer labels
+# overflowed the 2-column grid. The first 8 are the original set; the rest
+# were suggested by testers (Rende registers).
 PROMPT_BUILDER_COMMON_ABBREVIATIONS = [
     ("Sac.os", "sacerdos", "priest"),
     ("Cap.us", "capellanus", "chaplain"),
@@ -257,6 +254,34 @@ PROMPT_BUILDER_COMMON_ABBREVIATIONS = [
     ("jug.", "jugales", "married couple"),
     ("d.ti", "dicti", "of the said"),
     ("D.", "Don / Dominus", "courtesy title for clergy and gentry"),
+    ("C.S.M.E. / com. S.M.E.", "in communione Sanctae Matris Ecclesiae", "in communion with Holy Mother Church"),
+    ("SS. Sac.tis / SS. Sacramentis", "Sanctissimis Sacramentis", "the most holy sacraments"),
+    ("SS. Viatico", "Sanctissimo Viatico", "the Holy Viaticum"),
+    ("S.O.", "Sancti Olei", "of the Holy Oil, i.e. extreme unction"),
+    ("q.m", "quondam", "the late"),
+    ("cir. / circ.", "circiter", "about, of an age"),
+    ("D.ni", "Domini", "of the Lord"),
+    ("milles.mo / septing.mo / Quadrag.mo", "millesimo / septingentesimo / quadragesimo", "year words"),
+    ("d.r / dic.r", "dicitur", "is called, of a place"),
+    ("am.a / Am.am", "animam", "soul"),
+    ("C.pus", "corpus", "body"),
+    ("T.rae", "Terrae", "of the Terra, i.e. town"),
+    ("Par.li", "Parochiali", "in the parish church"),
+    ("Par.us", "Parochus", "parish priest"),
+    ("Coad.", "Coadjutor", "assistant priest"),
+    ("Oec.us", "Oeconomus", "administrator of the parish"),
+    ("Ap.lis", "Aprilis", "April"),
+    ("In fidem &.", "In fidem etc.", "in witness thereof, closing formula"),
+]
+
+# Church Morti presets, shown only for that record type (Latin source) and
+# checked by default, after the common terms above. Suggested by testers
+# working the Rende death registers.
+PROMPT_BUILDER_MORTI_ABBREVIATIONS = [
+    ("infans baptizatus/a", "a baptized infant", "no age given"),
+    ("infans abortivus", "a stillborn infant", "usually baptized at home; no given name"),
+    ("q.m", "quondam", "the late: the father or husband named is already dead"),
+    ("huius Parochiae / huius Terrae", "of this parish / of", "place of origin"),
 ]
 
 # Catasto Onciario abbreviation presets (Italian, Kingdom of Naples, 1740s),

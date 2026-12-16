@@ -259,6 +259,16 @@ PROMPT_BUILDER_COMMON_ABBREVIATIONS = [
     ("D.", "Don / Dominus", "courtesy title for clergy and gentry"),
 ]
 
+# Church Morti presets, shown only for that record type (Latin source) and
+# checked by default, after the common terms above. Suggested by testers
+# working the Rende death registers.
+PROMPT_BUILDER_MORTI_ABBREVIATIONS = [
+    ("infans baptizatus/a", "a baptized infant", "no age given"),
+    ("infans abortivus", "a stillborn infant", "usually baptized at home; no given name"),
+    ("q.m", "quondam", "the late: the father or husband named is already dead"),
+    ("huius Parochiae / huius Terrae", "of this parish / of", "place of origin"),
+]
+
 # Catasto Onciario abbreviation presets (Italian, Kingdom of Naples, 1740s),
 # shown only for that record type and checked by default. Checked against
 # Lappano 1742 image 264. Kept to the register's general vocabulary: given

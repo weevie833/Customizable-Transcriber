@@ -378,6 +378,10 @@
     return selectedRecordType() === "catasto_onciario";
   }
 
+  function isMortiLatin() {
+    return selectedRecordType() === "morti" && sourceLanguageIsLatin();
+  }
+
   function translationLanguages() {
     var langs = [];
     var en = document.querySelector('[name="translateEnglish"]');
@@ -802,6 +806,13 @@
     pbChecked("commonAbbrev").forEach(function (encoded) {
       abbrevRows.push(encoded.split("|"));
     });
+    // The Morti presets are only read for that record type (Latin source),
+    // so a box left checked while another type is selected never leaks in.
+    if (isMortiLatin()) {
+      pbChecked("mortiAbbrev").forEach(function (encoded) {
+        abbrevRows.push(encoded.split("|"));
+      });
+    }
     // The Catasto presets are only read for that record type, so a box
     // left checked while another type is selected never leaks into it.
     if (isCatasto()) {
@@ -1377,6 +1388,8 @@
     if (watermarkRow) watermarkRow.hidden = !catasto;
     var catastoAbbrevList = document.getElementById("pb-catasto-abbrev-checklist");
     if (catastoAbbrevList) catastoAbbrevList.hidden = !catasto;
+    var mortiAbbrevList = document.getElementById("pb-morti-abbrev-checklist");
+    if (mortiAbbrevList) mortiAbbrevList.hidden = !isMortiLatin();
     var nameAbbrevSection = document.getElementById("pb-name-abbrev-section");
     if (nameAbbrevSection) nameAbbrevSection.hidden = !catasto;
     if (catasto) {
@@ -1411,6 +1424,8 @@
     { name: "relativeDateTerms", boxId: "pb-latin-relativedate-checklist" },
     { name: "relationshipTerms", boxId: "pb-latin-relationship-checklist" },
     { name: "commonAbbrev", boxId: "pb-latin-abbrev-checklist" },
+    // Shown for Church Morti only; updateOtherFieldVisibility() narrows it.
+    { name: "mortiAbbrev", boxId: "pb-morti-abbrev-checklist" },
     { name: "scribalQuirks", boxId: "pb-latin-scribal-checklist" },
   ];
 

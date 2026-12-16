@@ -807,7 +807,7 @@ function section2(S, type) {
 
   out.push(fieldLabel(S.abbrevLabel));
   out.push(defaultCheckedNote(S));
-  out.push(...checklistUnchecked(S.abbrevItems));
+  out.push(...checklistUnchecked(S.abbrevItems.concat(type.extraAbbrevItems || [])));
   out.push(hint(S.addMoreAbbrev));
   out.push(...blankLines(3));
   out.push(soloCheckbox(S, S.expandAbbrevItem));
@@ -970,6 +970,21 @@ const TYPES = {
       en: ["vidua = widow", "viduus = widower", "conjux / uxor = spouse / wife"],
       it: ["vidua = vedova", "viduus = vedovo", "conjux / uxor = coniuge / moglie"],
     },
+    // Same presets as PROMPT_BUILDER_MORTI_ABBREVIATIONS in prompt_builder_content.py.
+    extraAbbrevItems: {
+      en: [
+        "infans baptizatus/a = a baptized infant (no age given)",
+        "infans abortivus = a stillborn infant (usually baptized at home; no given name)",
+        "q.m = quondam (the late: the father or husband named is already dead)",
+        "huius Parochiae / huius Terrae = of this parish / of (place of origin)",
+      ],
+      it: [
+        "infans baptizatus/a = un infante battezzato (età non indicata)",
+        "infans abortivus = un infante nato morto (di solito battezzato in casa; senza nome)",
+        "q.m = quondam (il fu: il padre o il marito nominato è già morto)",
+        "huius Parochiae / huius Terrae = di questa parrocchia / di (luogo di origine)",
+      ],
+    },
   },
 };
 
@@ -1097,6 +1112,7 @@ function buildDoc(lang, type, isCivil = false) {
     marginalPlaceholder: type.marginalPlaceholder,
     formulaFields: type.formulaFields[lang],
     roleVocab: type.roleVocab[lang],
+    extraAbbrevItems: type.extraAbbrevItems ? type.extraAbbrevItems[lang] : [],
   };
 
   const children = isCivil

@@ -624,6 +624,11 @@
         `Review the results. If an entry is missing its ${result.target_language || "selected-language"} material, check the transcription before proceeding.`
       );
     }
+    if (codes.has("transcription_failed")) {
+      alerts.push(
+        "The transcription of one or more images failed. Re-transcribe those images and paste the results into the document before converting."
+      );
+    }
     if (codes.has("record_type_filename_mismatch")) {
       alerts.push(
         "The selected Source Material doesn't appear to match the uploaded filename. Double-check the record type before converting."

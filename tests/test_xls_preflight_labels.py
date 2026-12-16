@@ -77,14 +77,47 @@ def test_front_matter_is_not_an_entry():
     assert result["ok"] and result["entries_reviewed"] == 1
 
 
-def test_a_failed_image_reports_no_entries_without_an_ai_call():
+def test_a_failed_image_is_reported_as_a_failed_transcription_without_an_ai_call():
+    # Rende Morti (2026-12-15): images whose transcription timed out were
+    # reported as "No record entries were identified", which hid the cause.
     text = (
         APP_TEXT
-        + "\n--- START OF RECORD: reg_003.jpg ---\n\nERROR: The provider returned no text.\n"
+        + "\n--- START OF RECORD: reg_003.jpg ---\n\n"
+        "ERROR: The AI provider returned an error (ReadTimeout).\n"
     )
     result = _preflight(text)
-    assert [i["code"] for i in result["issues"]] == ["target_material_missing", "no_entries_identified"]
-    assert result["issues"][1]["image_number"] == "003"
+    assert [i["code"] for i in result["issues"]] == ["target_material_missing", "transcription_failed"]
+    issue = result["issues"][1]
+    assert issue["image_number"] == "003" and issue["severity"] == "error"
+    assert "transcription of this image failed" in issue["message"]
+    assert "ReadTimeout" in issue["message"] and "Re-transcribe" in issue["message"]
+    assert not result["ok"]
+
+
+def test_transcription_error_only_ignores_an_image_with_entries():
+    assert ai_parser.transcription_error_only("**ERROR:** boom") == "boom"
+    assert ai_parser.transcription_error_only(
+        "Page 1 - Entry 1:\n\nDate: x\n\nLatin Transcription: Ego\n\nNotes: ERROR: a scribal slip"
+    ) is None
+    assert ai_parser.transcription_error_only("Page 1:\n\nLatin Transcription: Ego") is None
+
+
+def test_conversion_skips_a_failed_image_with_no_ai_call():
+    text = (
+        "--- START OF RECORD: reg_001.jpg ---\n\n"
+        "ERROR: The AI provider returned an error (ReadError).\n"
+    )
+    with mock.patch.object(
+        ai_parser, "call_ai", mock.Mock(side_effect=AssertionError("no AI call expected"))
+    ), mock.patch.object(ai_parser, "create_gemini_prompt_cache", lambda *a, **k: None):
+        result = ai_parser.parse_generic(
+            config=ai_parser.RECORD_TYPES["morti"], text=text, image_range="", image_overrides="",
+            api_key="key", model="gemini-3.1-pro-preview", target_language="Latin",
+            target_role="transcription", process_all=True,
+        )
+    assert result["rows"] == []
+    assert any("Image 001" in line and "ReadError" in line and "Re-transcribe" in line
+               for line in result["exception_log"])
 
 
 @pytest.mark.parametrize("role", ["translation", "transcription"])

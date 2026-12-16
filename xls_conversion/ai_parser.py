@@ -213,7 +213,7 @@ Return a JSON array containing one object for every baptism entry. Return only v
 FIELDS — every object must contain all of these string fields:
 - image_number: copy the supplied image number, or ""
 - page_number: source register page number, not the baptism entry number and not an output row number; use "" if the source page is not stated
-- entry_number: the register's own entry number for this record, digits only, taken from the "Entry N - " prefix at the start of its Marginal Heading block; "" if the transcription gives none. Never use the locator line ("Page 34:", "Entry 3:"), the image number, or a row count as the entry number
+- entry_number: the register's own entry number for this record, digits only, taken from its Marginal Heading block: either the "Entry N - " prefix before a name, or a Marginal Heading that holds only a number (for example "Marginal Heading: 634", "634.", "[634]" or "Entry 634", possibly followed by " / " and other margin text); "" if the transcription gives none. Never use the locator line ("Page 34:", "Entry 3:"), the image number, or a row count as the entry number
 - baptism_year: four-digit baptism year, or ""
 - baptism_month: full English month name such as "January", or ""
 - baptism_day: numeric day without a leading zero, or ""
@@ -462,7 +462,7 @@ Return a JSON array containing one object for every marriage entry. Return only 
 FIELDS — every object must contain all of these string fields:
 - image_number: copy the supplied image number, or ""
 - page_number: source register page number, not the marriage entry number and not an output row number; use "" if the source page is not stated
-- entry_number: the register's own entry number for this record, digits only, taken from the "Entry N - " prefix at the start of its Marginal Heading block; "" if the transcription gives none. Never use the locator line ("Page 34:", "Entry 3:"), the image number, or a row count as the entry number
+- entry_number: the register's own entry number for this record, digits only, taken from its Marginal Heading block: either the "Entry N - " prefix before a name, or a Marginal Heading that holds only a number (for example "Marginal Heading: 634", "634.", "[634]" or "Entry 634", possibly followed by " / " and other margin text); "" if the transcription gives none. Never use the locator line ("Page 34:", "Entry 3:"), the image number, or a row count as the entry number
 - marriage_year: four-digit marriage year, or ""
 - marriage_month: full English month name such as "January", or ""
 - marriage_day: numeric day without a leading zero, or ""
@@ -532,7 +532,7 @@ Return a JSON array containing one object for every death entry. Return only val
 FIELDS — every object must contain all of these string fields:
 - image_number: copy the supplied image number, or ""
 - page_number: source register page number, not the death entry number and not an output row number; use "" if the source page is not stated
-- entry_number: the register's own entry number for this record, digits only, taken from the "Entry N - " prefix at the start of its Marginal Heading block; "" if the transcription gives none. Never use the locator line ("Page 34:", "Entry 3:"), the image number, or a row count as the entry number
+- entry_number: the register's own entry number for this record, digits only, taken from its Marginal Heading block: either the "Entry N - " prefix before a name, or a Marginal Heading that holds only a number (for example "Marginal Heading: 634", "634.", "[634]" or "Entry 634", possibly followed by " / " and other margin text); "" if the transcription gives none. Never use the locator line ("Page 34:", "Entry 3:"), the image number, or a row count as the entry number
 - death_year: four-digit death year, or ""
 - death_month: full English month name such as "January", or ""
 - death_day: numeric day without a leading zero, or ""
@@ -1430,6 +1430,34 @@ def image_problem_only(image_text: str) -> str | None:
     return None if parse_transcript(image_text).entries else reason
 
 
+# The line run_batch() writes in place of a page whose transcription failed
+# ("ERROR: The AI provider returned an error (ReadTimeout)."). Tolerates
+# markdown bold around the label, like IMAGE PROBLEM.
+_TRANSCRIPTION_ERROR_RE = re.compile(r"^\s*[*_]*ERROR[*_]*\s*:[*_]*\s*(?P<reason>.*?)\s*$", re.MULTILINE)
+
+
+def transcription_error_only(image_text: str) -> str | None:
+    """The error text when an image's record holds only an `ERROR:` line (the
+    transcription failed and nothing was written for it), else None. Such an
+    image needs re-transcribing; it has no entries to extract or check."""
+    match = _TRANSCRIPTION_ERROR_RE.search(image_text or "")
+    if not match:
+        return None
+    # Imported here: transcript_translation imports this module.
+    from transcript_translation import parse_transcript
+
+    if parse_transcript(image_text).entries:
+        return None
+    return match.group("reason").strip() or "no reason given"
+
+
+def transcription_failed_message(reason: str) -> str:
+    return (
+        f'The transcription of this image failed, so it has no entries. Its record says: "{reason}" '
+        "Re-transcribe this image and paste the result into the document before converting."
+    )
+
+
 def preflight_entries_from_labels(
     image_text: str, target_language: str, target_role: str
 ) -> list[dict[str, object]] | None:
@@ -1440,7 +1468,8 @@ def preflight_entries_from_labels(
     the parser recognises (a DOCX not made by this app), so the AI decides.
 
     An image whose record holds only an "ERROR:" line (a failed transcription)
-    returns [] and is reported as having no entries."""
+    returns one {"transcription_error": <reason>} item, reported as a failed
+    transcription rather than as an image with no entries."""
     # Imported here: transcript_translation imports this module.
     from transcript_translation import parse_transcript
 
@@ -1449,7 +1478,9 @@ def preflight_entries_from_labels(
         reason = image_problem(image_text)
         if reason:
             return [{"image_problem": reason}]
-        return [] if any(record.has_error for record in parsed.records) else None
+        if any(record.has_error for record in parsed.records):
+            return [{"transcription_error": transcription_error_only(image_text) or "no reason given"}]
+        return None
 
     target = target_language.strip().casefold()
     entries: list[dict[str, object]] = []
@@ -1632,6 +1663,18 @@ def preflight_generic(
                 continue
 
             for entry in image_entries:
+                if entry.get("transcription_error"):
+                    issues.append(
+                        {
+                            "code": "transcription_failed",
+                            "severity": "error",
+                            "image_number": image_number,
+                            "entry_identifier": "",
+                            "message": transcription_failed_message(str(entry["transcription_error"])),
+                            "evidence": "",
+                        }
+                    )
+                    continue
                 if entry.get("image_problem"):
                     issues.append(
                         {
@@ -2137,24 +2180,38 @@ def chunk_block_by_entries(block_text: str, max_entries: int = MAX_ENTRIES_PER_C
 # "Entry N -" core rule in prompt_builder_content.py). Tolerates markdown bold.
 # A locator line ("Page 34 - Entry 1:", "Entry 3:") ends in a colon, not a
 # dash, so it never matches; those numbers are the app's own per-image count.
-_ENTRY_NUMBER_PREFIX_RE = re.compile(r"\bEntry[\s*_]+(\d+)[\s*_]*[-–—]\s", re.IGNORECASE)
+_ENTRY_NUMBER_PREFIX_RE = re.compile(r"\bEntry[\s*_]+(\d+)[\s*_]*[-–—](?:\s|$)", re.IGNORECASE)
+# A margin that holds only the scribe's entry number, with no name (Rende
+# Morti, 2026-12-15: 552 of 608 headings were "Marginal Heading: 634"). The
+# core rule only adds "Entry N - " when a name is present, so this form is the
+# normal one for such registers. Accepts "634", "634.", "[634]", "Entry 634",
+# and the number followed by " / " and other margin text. Two numbers, "634
+# bis" or any other text after the number do not match.
+_ENTRY_NUMBER_ONLY_HEADING_RE = re.compile(
+    r"^\s*[*_]*Marginal\s+Heading[*_]*\s*:[\s*_]*(?:Entry\s+)?\[?(\d+)\]?\.?[*_]*\s*(?:$|/)",
+    re.IGNORECASE,
+)
 _ENTRY_NUMBER_VALUE_RE = re.compile(r"(?:entry\s*)?#?\s*(\d+)\.?", re.IGNORECASE)
 
 
 def entry_numbers_in(block_text: str) -> set[str]:
     """Entry numbers the transcription itself gives in this block's marginal
     headings, without leading zeros."""
-    return {
-        str(int(match.group(1)))
-        for line in block_text.split("\n")
-        if not _ENTRY_LOCATOR_LINE_RE.match(line)
-        for match in _ENTRY_NUMBER_PREFIX_RE.finditer(line)
-    }
+    numbers: set[str] = set()
+    for line in block_text.split("\n"):
+        if _ENTRY_LOCATOR_LINE_RE.match(line):
+            continue
+        numbers |= {str(int(match.group(1))) for match in _ENTRY_NUMBER_PREFIX_RE.finditer(line)}
+        only = _ENTRY_NUMBER_ONLY_HEADING_RE.match(line)
+        if only:
+            numbers.add(str(int(only.group(1))))
+    return numbers
 
 
 def check_entry_numbers(rows: list[dict[str, object]], blocks: list[dict[str, str]]) -> list[str]:
     """Keep an extracted entry number only if the transcription of one of the
-    row's own images gives it as an "Entry N - " prefix; blank it otherwise,
+    row's own images gives it in a Marginal Heading (an "Entry N - " prefix,
+    or a heading that is only that number); blank it otherwise,
     so a page number, locator count or invented value never reaches the
     Entry # column. Returns one exception-log line per blanked value."""
     by_image: dict[str, set[str]] = defaultdict(set)
@@ -2173,8 +2230,8 @@ def check_entry_numbers(rows: list[dict[str, object]], blocks: list[dict[str, st
             continue
         row["entry_number"] = ""
         problems.append(
-            f"Image {images[0] or 'unknown'}: entry number \"{value}\" is not an \"Entry N -\" number "
-            "in the transcription; Entry # left blank."
+            f"Image {images[0] or 'unknown'}: entry number \"{value}\" is not given in a Marginal Heading "
+            "of the transcription; Entry # left blank."
         )
     return problems
 
@@ -2378,6 +2435,13 @@ def parse_generic(
             forward_flagged = False
             block_text = block["text"]
             fragment_handled = False
+
+            failure = transcription_error_only(block_text)
+            if failure:
+                # Nothing was transcribed: there is nothing to send, and the
+                # user needs to re-transcribe this image.
+                exceptions.append(f"Image {image_number or 'unknown'}: {transcription_failed_message(failure)}")
+                continue
 
             problem = image_problem_only(block_text)
             if problem:

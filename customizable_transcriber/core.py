@@ -619,13 +619,45 @@ def _provider_error_status(exc: Exception) -> int | None:
     return None
 
 
-def _with_transient_retry(call: Callable[[], object], progress: Callable[[str], None] | None = None) -> object:
+# Transport errors the Gemini SDK lets through unwrapped (Claude's SDK wraps
+# them in APIConnectionError, which _is_transient_provider_error() already
+# retries). Rende Morti (2026-12-15): five images were lost to a single
+# ReadTimeout/ReadError each, with no retry.
+_NETWORK_ERRORS = (httpx.TimeoutException, httpx.NetworkError, httpx.RemoteProtocolError)
+# A read timeout on a transcription call arrives only after
+# BATCH_REQUEST_TIMEOUT_SECONDS (10 minutes), so it is retried once, not
+# MAX_TRANSIENT_RETRIES times: up to 20 minutes on one image, not 40.
+MAX_TIMEOUT_RETRIES = 1
+
+
+def _is_network_error(exc: Exception) -> bool:
+    return isinstance(exc, _NETWORK_ERRORS)
+
+
+def _retry_limit(exc: Exception, retry_network_errors: bool) -> int:
+    """How many retries this error earns; 0 means raise it now."""
+    if _is_transient_provider_error(exc):
+        return MAX_TRANSIENT_RETRIES
+    if retry_network_errors and _is_network_error(exc):
+        return MAX_TIMEOUT_RETRIES if isinstance(exc, httpx.TimeoutException) else MAX_TRANSIENT_RETRIES
+    return 0
+
+
+def _with_transient_retry(
+    call: Callable[[], object],
+    progress: Callable[[str], None] | None = None,
+    retry_network_errors: bool = False,
+) -> object:
+    """Retry a provider call on a temporary error. retry_network_errors also
+    retries a raw timeout or dropped connection; only the transcription call
+    turns it on, because XLS Conversion and Translate handle a timeout
+    themselves (Translate splits the request in halves)."""
     attempt = 0
     while True:
         try:
             return call()
         except Exception as exc:
-            if not _is_transient_provider_error(exc) or attempt >= MAX_TRANSIENT_RETRIES:
+            if attempt >= _retry_limit(exc, retry_network_errors):
                 raise
             delay = min(RETRY_BASE_DELAY_SECONDS * (2**attempt), RETRY_MAX_DELAY_SECONDS)
             delay += random.uniform(0, delay * 0.25)
@@ -713,6 +745,14 @@ def humanize_provider_error(exc: Exception, model: str, include_original: bool =
             f"restriction -- check the key's account settings at {console_hint}, not this app. "
             f"{original.lstrip()}"
         ).rstrip()
+    if _is_network_error(exc):
+        # Never the exception's own text (it can carry the request URL).
+        what = "timed out" if isinstance(exc, httpx.TimeoutException) else "was dropped"
+        return (
+            f"The connection to {provider_name} {what} ({type(exc).__name__}) and did not recover "
+            "when retried. This is a network or provider problem, not your API key or this app: "
+            "try again, and if it keeps happening check your internet connection."
+        )
     if not _is_transient_provider_error(exc):
         if include_original or isinstance(exc, SafeMessageError):
             return str(exc)
@@ -1052,6 +1092,7 @@ def transcribe_image_with_retry(
             extra_instruction=extra_instruction,
         ),
         progress=progress,
+        retry_network_errors=True,
     )
     if not text.endswith(_TRUNCATION_NOTICE):
         return text
@@ -1101,6 +1142,7 @@ def transcribe_image_with_retry(
                 extra_instruction=extra_instruction,
             ),
             progress=progress,
+            retry_network_errors=True,
         )
     usage_ledger.event("truncation_retry_result", resolved=not retry_text.endswith(_TRUNCATION_NOTICE))
     if not retry_text.endswith(_TRUNCATION_NOTICE):

@@ -85,3 +85,47 @@ def test_parse_generic_fills_entry_column(monkeypatch):
     assert [row["entry_number"] for row in result["rows"]] == ["12", ""]
     assert [row["image_number"] for row in result["rows"]] == ["007", "007"]
     assert any('entry number "3"' in line for line in result["exception_log"])
+
+
+# Rende Morti (2026-12-15): the margin holds only the scribe's number, so the
+# transcription writes "Marginal Heading: 634" with no "Entry N - " prefix.
+# Every one of those used to be blanked, leaving Entry # empty on all rows.
+@pytest.mark.parametrize(
+    "line, expected",
+    [
+        ("Marginal Heading: 634", {"634"}),
+        ("Marginal Heading: 634.", {"634"}),
+        ("Marginal Heading: [634]", {"634"}),
+        ("Marginal Heading: Entry 1098", {"1098"}),
+        ("Marginal Heading: Entry 1098.", {"1098"}),
+        ("Marginal Heading: Entry 1098 -", {"1098"}),
+        ("**Marginal Heading:** **0634**", {"634"}),
+        ("Marginal Heading: 870 / fu sepellito p. l'amor di dio", {"870"}),
+        ("Marginal Heading: Entry 870 - fu sepellito p. l'amor di dio", {"870"}),
+        ("Marginal Heading: 634 bis", set()),
+        ("Marginal Heading: 634 635", set()),
+        ("Marginal Heading: [illegible]", set()),
+        ("Marginal Heading: Angela Salituro 634", set()),
+        ("Page 634:", set()),
+        ("Notes: 634", set()),
+    ],
+)
+def test_number_only_marginal_heading_is_the_entry_number(line, expected):
+    assert entry_numbers_in(line) == expected
+
+
+def test_check_keeps_number_only_heading_values():
+    blocks = [{"image_number": "001", "text": "Page 122:\n\nMarginal Heading: 634\n\nDate: ...\n\nMarginal Heading: 635."}]
+    rows = [
+        {"entry_number": "634", "_source_images": ["001"]},
+        {"entry_number": "635", "_source_images": ["001"]},
+        {"entry_number": "122", "_source_images": ["001"]},  # the page number
+    ]
+    problems = check_entry_numbers(rows, blocks)
+    assert [r["entry_number"] for r in rows] == ["634", "635", ""]
+    assert len(problems) == 1 and "Marginal Heading" in problems[0]
+
+
+@pytest.mark.parametrize("record_type", ["battesimi", "matrimoni", "morti"])
+def test_extraction_prompt_describes_number_only_heading(record_type):
+    assert '"Marginal Heading: 634"' in RECORD_TYPES[record_type].system_prompt

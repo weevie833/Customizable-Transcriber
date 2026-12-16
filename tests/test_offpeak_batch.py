@@ -9,6 +9,8 @@ check)."""
 
 from __future__ import annotations
 
+import os
+
 import json
 import threading
 import time
@@ -194,8 +196,56 @@ def test_validated_images_rejects_over_aggregate_byte_cap(tmp_path, monkeypatch)
     _write_jpeg(folder / "b.jpg")
     monkeypatch.setattr(bt, "MAX_BATCH_AGGREGATE_BYTES", 25)  # a.jpg alone fits; both don't
 
-    with pytest.raises(bt.BatchSubmissionError, match="over the aggregate limit"):
+    with pytest.raises(bt.BatchSubmissionError, match="over the 0 MB limit for a single off-peak batch") as err:
         bt.validated_images(folder, frozenset({".jpg"}))
+    assert "Page zoom" not in str(err.value)
+
+
+def test_page_zoom_halves_the_cap_and_the_message_says_so(tmp_path, monkeypatch):
+    # Rende Morti (2026-12-15): the refusal never mentioned Page zoom.
+    folder = tmp_path / "source"
+    folder.mkdir()
+    _write_jpeg(folder / "a.jpg")  # 20 bytes each
+    _write_jpeg(folder / "b.jpg")
+    monkeypatch.setattr(bt, "MAX_BATCH_AGGREGATE_BYTES", 50_000_000)
+    monkeypatch.setattr(bt.Path, "stat", _fake_size(20_000_000))
+
+    assert len(bt.validated_images(folder, frozenset({".jpg"}), zoom_pages=False)) == 2
+    with pytest.raises(bt.BatchSubmissionError) as err:
+        bt.validated_images(folder, frozenset({".jpg"}), zoom_pages=True)
+    message = str(err.value)
+    assert "about 40 MB" in message and "25 MB limit" in message
+    assert "Page zoom on" in message and "half the usual 50 MB" in message
+    assert "turn Page zoom off for this run" in message
+
+
+def test_page_zoom_message_when_turning_it_off_would_not_be_enough(tmp_path, monkeypatch):
+    folder = tmp_path / "source"
+    folder.mkdir()
+    _write_jpeg(folder / "a.jpg")
+    _write_jpeg(folder / "b.jpg")
+    monkeypatch.setattr(bt, "MAX_BATCH_AGGREGATE_BYTES", 50_000_000)
+    monkeypatch.setattr(bt.Path, "stat", _fake_size(40_000_000))
+
+    with pytest.raises(bt.BatchSubmissionError) as err:
+        bt.validated_images(folder, frozenset({".jpg"}), zoom_pages=True)
+    message = str(err.value)
+    assert "about 80 MB" in message
+    assert "would not be enough" in message and "turn Page zoom off for this run" not in message
+
+
+def _fake_size(size):
+    real_stat = bt.Path.stat
+
+    def stat(self, *args, **kwargs):
+        result = real_stat(self, *args, **kwargs)
+        if self.suffix != ".jpg":
+            return result
+        fields = list(result)
+        fields[6] = size  # st_size
+        return os.stat_result(fields)
+
+    return stat
 
 
 def test_validated_images_accepts_a_batch_within_both_caps(tmp_path):

@@ -8,7 +8,14 @@ from dataclasses import dataclass
 import openpyxl
 from rapidfuzz import fuzz
 
-from xls_conversion.ai_parser import RECORD_TYPES, RecordTypeConfig
+from xls_conversion.ai_parser import (
+    MORTI_LEGACY_COLUMN_HEADERS,
+    MORTI_LEGACY_FIELDS,
+    MORTI_LEGACY_GROUP_HEADERS,
+    RECORD_TYPES,
+    RecordTypeConfig,
+)
+from xls_conversion.death_age import split_combined_age
 
 Row = dict[str, str]
 
@@ -169,6 +176,14 @@ def detect_schema(header_row1: list[str], header_row2: list[str]) -> tuple[str, 
         expected2 = [_normalize_header(v) for v in config.column_headers]
         if actual1 == expected1 and actual2 == expected2:
             matches.append(record_type)
+    if (
+        not matches
+        and actual1 == [_normalize_header(v) for v in MORTI_LEGACY_GROUP_HEADERS]
+        and actual2 == [_normalize_header(v) for v in MORTI_LEGACY_COLUMN_HEADERS]
+    ):
+        # Church Morti as exported through v0.5.8, before the age was split.
+        # Its one Age column is read as the wording; read_rows() fills the rest.
+        return "morti", {field: index for index, field in enumerate(MORTI_LEGACY_FIELDS)}
     if len(matches) != 1:
         return None
     record_type = matches[0]
@@ -263,6 +278,8 @@ def read_rows(
             if text:
                 has_value = True
             row[field] = text
+        if "age_as_written" in row and field_to_column.get("age") is None:
+            row["age"], row["age_unit"] = split_combined_age(row["age_as_written"])
         if has_value:
             rows.append(row)
     return rows

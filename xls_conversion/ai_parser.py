@@ -31,7 +31,15 @@ from customizable_transcriber.core import (
     image_problem,
     provider_for_model,
 )
-from xls_conversion.spreadsheet_export import SheetSpec, rows_to_csv, rows_to_xlsx, rows_to_xlsx_multi
+from xls_conversion.death_age import (
+    age_and_unit,
+    age_problems,
+    birth_year_formula,
+    estimated_birth_year,
+    iso_date,
+    split_infant_occupation,
+)
+from xls_conversion.spreadsheet_export import FormulaColumns, SheetSpec, rows_to_csv, rows_to_xlsx, rows_to_xlsx_multi
 
 # Neither SDK had a timeout configured before this -- a genuinely stuck
 # provider response could hang a preflight/parse request indefinitely, with
@@ -422,6 +430,10 @@ class RecordTypeConfig:
     padded_column: int | None = None
     column_widths: tuple[int, ...] = ()
     post_process_fields: tuple[str, ...] = ()
+    formula_columns: FormulaColumns = field(default_factory=dict)
+    # Fields worked out from other columns, left out of Index Compare's scoring
+    # so one wrong digit in a date isn't counted twice.
+    unscored_fields: tuple[str, ...] = ()
 
 
 def _generic_column_widths(field_count: int, locator_columns: int) -> tuple[int, ...]:
@@ -504,25 +516,49 @@ NOTES:
 
 
 MORTI_GROUP_HEADERS = [
-    "Record", "", "", "Death", "", "", "Individual", "", "", "", "", "",
+    "Record", "", "", "Death", "", "", "", "Individual", "", "", "", "", "", "", "",
     "Father", "", "Mother", "", "Spouse", "", "", "Image Link", "Notes",
 ]
 
 MORTI_COLUMN_HEADERS = [
+    "Image #", "Page #", "Entry #", "Year", "Month", "Day", "Date",
+    "Given Name", "Last Name", "Gender",
+    "Age (as written)", "Age", "Age Unit", "Est. Birth Year", "Occupation",
+    "Given Name", "Last Name", "Given Name", "Last Name",
+    "Widowed/Married", "Given Name", "Last Name",
+    "Link to Image", "Notes",
+]
+
+# death_date, age, age_unit and est_birth_year are worked out by the app
+# (death_age.py), never read from the AI.
+MORTI_FIELDS = [
+    "image_number", "page_number", "entry_number", "death_year", "death_month", "death_day", "death_date",
+    "individual_given_name", "individual_last_name", "gender",
+    "age_as_written", "age", "age_unit", "est_birth_year", "occupation",
+    "father_given_name", "father_last_name", "mother_given_name", "mother_last_name",
+    "spouse_status", "spouse_given_name", "spouse_last_name",
+    "image_link", "notes",
+]
+
+# The layout exported through v0.5.8, with one Age column. Index Compare still
+# reads these files (index_compare/reader.py).
+MORTI_LEGACY_GROUP_HEADERS = [
+    "Record", "", "", "Death", "", "", "Individual", "", "", "", "", "",
+    "Father", "", "Mother", "", "Spouse", "", "", "Image Link", "Notes",
+]
+MORTI_LEGACY_COLUMN_HEADERS = [
     "Image #", "Page #", "Entry #", "Year", "Month", "Day",
     "Given Name", "Last Name", "Gender", "Age", "Est. Birth Year", "Occupation",
     "Given Name", "Last Name", "Given Name", "Last Name",
     "Widowed/Married", "Given Name", "Last Name",
     "Link to Image", "Notes",
 ]
+MORTI_LEGACY_FIELDS = [name for name in MORTI_FIELDS if name not in ("death_date", "age", "age_unit")]
 
-MORTI_FIELDS = [
-    "image_number", "page_number", "entry_number", "death_year", "death_month", "death_day",
-    "individual_given_name", "individual_last_name", "gender", "age", "est_birth_year", "occupation",
-    "father_given_name", "father_last_name", "mother_given_name", "mother_last_name",
-    "spouse_status", "spouse_given_name", "spouse_last_name",
-    "image_link", "notes",
-]
+
+def _morti_birth_year_formula(row: int) -> str:
+    return birth_year_formula(f"D{row}", f"E{row}", f"F{row}", f"K{row}", f"L{row}", f"M{row}")
+
 
 MORTI_SYSTEM_PROMPT = (
     """You are a specialist extracting structured data from __TARGET_SOURCE__ historical Italian death records.
@@ -539,9 +575,12 @@ FIELDS — every object must contain all of these string fields:
 - individual_given_name: the deceased's given and middle name(s), or ""
 - individual_last_name: the deceased's surname, or ""
 - gender: "Male", "Female", or ""
-- age: age at death as stated in the source, or ""
-- est_birth_year: four-digit estimated birth year, computed as death_year minus age when age is a whole number of years and birth_year is not otherwise stated, otherwise ""
-- occupation: the deceased's stated occupation or status, or ""
+- age_as_written: the scribe's own words for the age at death, copied from the original-language transcription (see AGE below), or ""
+- age_years: whole number of years in the stated age, digits only, or ""
+- age_months: whole number of months in the stated age, digits only, or ""
+- age_weeks: whole number of weeks in the stated age, digits only, or ""
+- age_days: whole number of days in the stated age, digits only, or ""
+- occupation: the deceased's stated occupation or status, or "". "Infans" is an age, not an occupation
 - father_given_name: father's given and middle name(s), or ""
 - father_last_name: father's surname, or ""
 - mother_given_name: mother's given and middle name(s), or ""
@@ -556,9 +595,12 @@ FIELDS — every object must contain all of these string fields:
 """
     + GENERAL_EXTRACTION_RULES
     + """
-AGE AND ESTIMATED BIRTH YEAR:
-- Record age exactly as stated (for example "72 years" or "3 months" for an infant); leave "" when not stated.
-- Compute est_birth_year by subtracting age from death_year only when age is a whole number of years and death_year is known; leave "" when age is not stated or is given only in months/days.
+AGE:
+- age_as_written is always copied from the original-language transcription, even when every other field comes from a translation. Copy the words exactly as transcribed: do not translate, expand abbreviations, or turn number words into figures. Include any word for "about" and the word "infans" when it is used, for example "annorum sexaginta circiter", "infans unius mensis", "infans", "infans abortivus". If other words separate the parts, join the parts with " ... ", for example "infans ... dierum quinque". Leave out names, "filius"/"filia", and "etatis suę".
+- age_years, age_months, age_weeks and age_days give the same age as digits, each number under the unit the source uses: "annorum sexaginta circiter" is age_years "60"; "infans unius mensis" is age_months "1"; "bidui" is age_days "2"; "one year and six months" is age_years "1" and age_months "6"; "a year and a half" is also age_years "1" and age_months "6". Do not convert between units.
+- When a number is given with no unit, it is years.
+- Leave all four numbers "" when no number is stated ("infans"), or when it is missing, unreadable, or contradictory. Never guess a number.
+- When the entry says nothing about age, all five age fields are "".
 
 FAMILY AND SPOUSE:
 - Extract parents from language such as "son/daughter of" or "legitimate son/daughter of".
@@ -855,9 +897,11 @@ RECORD_TYPES: dict[str, RecordTypeConfig] = {
         system_prompt=MORTI_SYSTEM_PROMPT,
         carry_forward_fields=("page_number", "death_year", "death_month", "death_day"),
         gender_fields=("gender",),
-        numeric_columns=frozenset({1, 3, 4, 6, 10, 11}),
+        numeric_columns=frozenset({1, 3, 4, 6, 12, 14}),
         padded_column=1,
         column_widths=_generic_column_widths(len(MORTI_FIELDS), locator_columns=3),
+        formula_columns={14: _morti_birth_year_formula},
+        unscored_fields=("death_date",),
     ),
     "civil_birth": RecordTypeConfig(
         key="civil_birth",
@@ -1863,6 +1907,15 @@ def normalize_rows(
         }
         if "image_number" in row and not row["image_number"]:
             row["image_number"] = image_number
+        if "age_as_written" in row:
+            row["age"], row["age_unit"] = age_and_unit(
+                *(record.get(name) for name in ("age_years", "age_months", "age_weeks", "age_days"))
+            )
+            row["age_as_written"], row["occupation"] = split_infant_occupation(
+                row["age_as_written"], row["occupation"]
+            )
+            # Filled by fill_death_columns() once continuations are merged.
+            row["death_date"] = row["est_birth_year"] = ""
         # Occupations are copied from the English translation, whose casing
         # varies run to run ("buyer" next to "Haberdasher") -- start each with
         # a capital, leave the rest as written (it may hold a proper noun).
@@ -1922,6 +1975,69 @@ def normalize_rows(
     return rows
 
 
+def note_date_lines(rows: list[dict[str, str]], block_text: str, after_gap: bool) -> None:
+    """Put each entry's own "Date:" line on its row, for complete_partial_dates().
+
+    Only when the rows pair up one to one with the transcription's entries.
+    The first row gets none when entries just before it may be missing.
+    """
+    lines = block_text.split("\n")
+    starts = [i for i, line in enumerate(lines) if _ENTRY_LOCATOR_LINE_RE.match(line)]
+    if not starts or len(starts) != len(rows):
+        return
+    for position, (row, start, end) in enumerate(zip(rows, starts, starts[1:] + [len(lines)], strict=True)):
+        if position == 0 and after_gap:
+            continue
+        found = next((m for line in lines[start:end] if (m := re.match(r"[\s*_]*Date[\s*_]*:[\s*_]*(.*)", line))), None)
+        if found:
+            row["_date_line"] = found.group(1).strip()
+
+
+def complete_partial_dates(rows: list[dict[str, str]]) -> list[str]:
+    """Fill a month or year the scribe left out ("Die 21") from the row above.
+
+    The register states them once and then only the day. Filled only when the
+    row above is on the same or the previous image, has a full date, and the
+    result is not earlier than it; an unreadable date is never filled.
+    Returns a log line for every row filled or left incomplete.
+    """
+    problems: list[str] = []
+    for previous, row in zip([None, *rows], rows, strict=False):
+        year, month, day = row["death_year"], row["death_month"], row["death_day"]
+        if not day or (year and month):
+            continue
+        image = (row.get("_source_images") or [row.get("_image_number", "")])[0]
+        name = f"{row.get('individual_given_name', '')} {row.get('individual_last_name', '')}".strip()
+        where = f"Image {image or 'unknown'}: {name or 'an unnamed entry'}"
+        missing = " and ".join(part for part, value in (("month", month), ("year", year)) if not value)
+        written = row.get("_date_line", "")
+        filled = ""
+        if previous and written and not re.search(r"illegible|\?", written, re.IGNORECASE):
+            above_image = (previous.get("_source_images") or [previous.get("_image_number", "")])[-1]
+            near = image == above_image or (
+                image.isdigit() and above_image.isdigit() and int(image) == int(above_image) + 1
+            )
+            above = iso_date(previous["death_year"], previous["death_month"], previous["death_day"])
+            candidate = (year or previous["death_year"], month or previous["death_month"], day)
+            same_year = candidate[0] == previous["death_year"]
+            if near and above and same_year and iso_date(*candidate) >= above:
+                filled = iso_date(*candidate)
+                row["death_year"], row["death_month"] = candidate[:2]
+        if filled:
+            problems.append(f'{where}: the {missing} is not stated ("{written}"); taken from the row above ({filled}) -- verify.')
+        else:
+            problems.append(f"{where}: the {missing} of death could not be worked out; left blank -- check the page.")
+    return problems
+
+
+def fill_death_columns(rows: list[dict[str, str]]) -> None:
+    """Date and Est. Birth Year, from each row's final date and age."""
+    for row in rows:
+        when = (row["death_year"], row["death_month"], row["death_day"])
+        row["death_date"] = iso_date(*when)
+        row["est_birth_year"] = estimated_birth_year(*when, row["age_as_written"], row["age"], row["age_unit"])
+
+
 def remove_parent_marital_details(value: str) -> str:
     clauses: list[str] = []
     for clause in re.split(r"\s*;\s*", value):
@@ -1953,6 +2069,7 @@ def exports_for(config: RecordTypeConfig, rows: list[dict[str, str]]) -> dict[st
         numeric_columns=config.numeric_columns,
         padded_column=config.padded_column,
         column_widths=list(config.column_widths),
+        formula_columns=config.formula_columns,
     )
     return {
         "csv": csv_text,
@@ -2046,6 +2163,16 @@ def apply_merge_invariants(
         return " ".join(str(value or "").split()).casefold()
 
     conflicts: list[str] = []
+    if "age_as_written" in config.fields and previous_row.get("age"):
+        # A number and its unit belong together: never pair one row's number
+        # with the other row's unit.
+        same = all(previous_row.get(key) == merged_row.get(key) for key in ("age", "age_unit"))
+        if merged_row.get("age") and not same:
+            conflicts.append(
+                f'age: kept "{previous_row["age"]} {previous_row["age_unit"]}" '
+                f'(continuation returned "{merged_row["age"]} {merged_row["age_unit"]}")'
+            )
+        merged_row["age"], merged_row["age_unit"] = previous_row["age"], previous_row["age_unit"]
     for key in config.fields:
         if key in _MERGE_BOOKKEEPING_FIELDS or key.startswith("_"):
             continue
@@ -2330,6 +2457,8 @@ def parse_generic(
     if config.key != "battesimi":
         system_prompt = prune_inactive_general_rules(system_prompt, text)
     extraction_phrase = target_extraction_phrase(target_language, target_role)
+    if "age_as_written" in config.fields and target_role == "translation":
+        extraction_phrase += " The one exception is age_as_written, which is copied from the original-language transcription."
     # normalize_rows()'s gender/crossed-out-note output only follows
     # target_language for the 3 civil types -- the only ones whose own
     # system_prompt above (CIVIL_BIRTH/CIVIL_DEATH/CIVIL_MARRIAGE_SYSTEM_PROMPT's
@@ -2427,6 +2556,7 @@ def parse_generic(
             cache_client, model, system_prompt, progress=lambda msg: print(f"[xls-conversion] {msg}")
         )
 
+    date_gap = False  # entries may be missing just before this block (see note_date_lines())
     try:
         for index, block in enumerate(blocks):
             image_number = block["image_number"]
@@ -2555,11 +2685,15 @@ def parse_generic(
                 if index == 0:
                     raise
                 exceptions.append(f"Image {image_number or 'unknown'}: AI extraction failed ({exc}).")
+                date_gap = True
                 continue
             normalized = normalize_rows(config, records, image_number, normalize_language)
             count_warning = entry_count_warning(image_number, block_text, len(normalized))
             if count_warning:
                 exceptions.append(count_warning)
+            if "death_date" in config.fields:
+                note_date_lines(normalized, block_text, after_gap=date_gap)
+                date_gap = bool(count_warning) or not normalized
             if carried_dates:
                 inherited = [
                     row for row in normalized
@@ -2691,6 +2825,14 @@ def parse_generic(
             row["notes"] = "; ".join(kept)
     if "entry_number" in config.fields:
         exceptions.extend(check_entry_numbers(rows, blocks))
+    if "death_date" in config.fields:
+        exceptions.extend(complete_partial_dates(rows))
+    if "age_as_written" in config.fields:
+        fill_death_columns(rows)
+        text_by_image: dict[str, str] = defaultdict(str)
+        for block in blocks:
+            text_by_image[str(block["image_number"])] += block["text"] + "\n"
+        exceptions.extend(age_problems(rows, text_by_image))
     clean_rows = [
         {key: value for key, value in row.items() if not key.startswith("_")} for row in rows
     ]
@@ -2793,6 +2935,7 @@ def combine_language_xlsx(
             numeric_columns=config.numeric_columns,
             padded_column=config.padded_column,
             column_widths=list(config.column_widths),
+            formula_columns=config.formula_columns,
         )
         for language, rows in sheets
     ]

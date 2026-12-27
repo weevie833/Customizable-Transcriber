@@ -38,6 +38,8 @@ def fields_with_ground_truth_data(truth_rows: list[Row], config: RecordTypeConfi
     present: set[str] = set()
     for row in truth_rows:
         for field in config.fields:
+            if field in config.unscored_fields:
+                continue
             if field not in present and not is_blank_or_illegible(row.get(field, "")):
                 present.add(field)
     return present
@@ -101,7 +103,7 @@ def score_candidate(truth_rows: list[Row], candidate_rows: list[Row], config: Re
     given_field, last_field, _year_field = identity_fields(config)
 
     scored_fields = fields_with_ground_truth_data(truth_rows, config)
-    excluded_fields = [f for f in config.fields if f not in scored_fields]
+    excluded_fields = [f for f in config.fields if f not in scored_fields and f not in config.unscored_fields]
 
     field_totals: dict[str, dict[str, int]] = {field: {"edits": 0, "ref_chars": 0} for field in scored_fields}
     diffs: list[dict[str, object]] = []

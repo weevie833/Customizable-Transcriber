@@ -4,7 +4,7 @@ import csv
 import io
 import re
 import zipfile
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from xml.sax.saxutils import escape, quoteattr
 
@@ -59,6 +59,13 @@ def sanitize_sheet_name(name: str, used: Iterable[str] = ()) -> str:
         suffix += 1
 
 
+# Column number -> function giving that column's formula (no leading "=") for a
+# row number. The row's own value is stored as the formula's result, so readers
+# that don't recalculate (openpyxl, previews) still see it. Formulas only ever
+# come from a record type's config, never from row data.
+FormulaColumns = Mapping[int, Callable[[int], str]]
+
+
 @dataclass(frozen=True)
 class SheetSpec:
     """One worksheet's worth of inputs for rows_to_xlsx_multi -- the same
@@ -72,6 +79,7 @@ class SheetSpec:
     numeric_columns: frozenset[int] = BATTESIMI_NUMERIC_COLUMNS
     padded_column: int | None = BATTESIMI_PADDED_COLUMN
     column_widths: Sequence[int] | None = None
+    formula_columns: FormulaColumns | None = None
 
 
 # Leading characters Excel/LibreOffice/Sheets treat as a formula trigger when a
@@ -127,6 +135,7 @@ def rows_to_xlsx(
     numeric_columns: frozenset[int] = BATTESIMI_NUMERIC_COLUMNS,
     padded_column: int | None = BATTESIMI_PADDED_COLUMN,
     column_widths: Sequence[int] | None = None,
+    formula_columns: FormulaColumns | None = None,
 ) -> bytes:
     return rows_to_xlsx_multi(
         [
@@ -139,6 +148,7 @@ def rows_to_xlsx(
                 numeric_columns=numeric_columns,
                 padded_column=padded_column,
                 column_widths=column_widths,
+                formula_columns=formula_columns,
             )
         ]
     )
@@ -171,7 +181,9 @@ def rows_to_xlsx_multi(sheets: Sequence[SheetSpec]) -> bytes:
         # struck through.
         crossed_out_flags = [False, False] + [bool(row.get("crossed_out")) for row in spec_rows]
         widths = list(spec.column_widths) if spec.column_widths is not None else BATTESIMI_COLUMN_WIDTHS
-        worksheet_xml = _worksheet_xml(all_rows, spec.numeric_columns, spec.padded_column, widths, crossed_out_flags)
+        worksheet_xml = _worksheet_xml(
+            all_rows, spec.numeric_columns, spec.padded_column, widths, crossed_out_flags, spec.formula_columns
+        )
         sheet_entries.append((index, name, worksheet_xml))
 
     content_type_overrides = "\n".join(
@@ -261,13 +273,14 @@ def _worksheet_xml(
     padded_column: int | None,
     column_widths: Sequence[int],
     crossed_out_flags: Sequence[bool] | None = None,
+    formula_columns: FormulaColumns | None = None,
 ) -> str:
     row_xml: list[str] = []
     for row_number, row in enumerate(rows, start=1):
         struck = bool(crossed_out_flags[row_number - 1]) if crossed_out_flags else False
         style = 1 if row_number == 1 else 2 if row_number == 2 else (5 if struck else 0)
         cells = "".join(
-            _worksheet_cell(row_number, column_number, value, style, numeric_columns, padded_column, struck)
+            _worksheet_cell(row_number, column_number, value, style, numeric_columns, padded_column, struck, formula_columns)
             for column_number, value in enumerate(row, start=1)
         )
         height = ' ht="24" customHeight="1"' if row_number <= 2 else ""
@@ -300,8 +313,11 @@ def _worksheet_cell(
     numeric_columns: frozenset[int],
     padded_column: int | None,
     struck: bool = False,
+    formula_columns: FormulaColumns | None = None,
 ) -> str:
     reference = _cell_reference(row, column)
+    if row >= 3 and formula_columns and column in formula_columns:
+        return _formula_cell(reference, formula_columns[column](row), value, 7 if struck else 4)
     if row >= 3 and column in numeric_columns:
         if struck:
             numeric_style = 6 if column == padded_column else 7
@@ -320,6 +336,13 @@ def _numeric_cell(reference: str, value: object, style: int) -> str:
     if re.fullmatch(r"[+-]?(?:\d+\.\d*|\.\d+)", text):
         return f'<c r="{reference}" s="{style}"><v>{text}</v></c>'
     return _inline_string_cell(reference, text, style)
+
+
+def _formula_cell(reference: str, formula: str, value: object, style: int) -> str:
+    text = str(value or "").strip()
+    if re.fullmatch(r"\d+", text):
+        return f'<c r="{reference}" s="{style}"><f>{escape(formula)}</f><v>{int(text)}</v></c>'
+    return f'<c r="{reference}" t="str" s="{style}"><f>{escape(formula)}</f><v></v></c>'
 
 
 def _inline_string_cell(reference: str, value: object, style: int) -> str:
